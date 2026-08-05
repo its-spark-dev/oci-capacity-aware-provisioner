@@ -232,6 +232,7 @@ class FakeOciGateway:
             id=subnet_id,
             display_name="example-public-subnet",
             vcn_id=self.scenario.vcn_id,
+            compartment_id=self.scenario.compartment_id,
             cidr_block="10.0.0.0/24",
             lifecycle_state="AVAILABLE",
             prohibit_public_ip_on_vnic=self.scenario.subnet_prohibits_public_ip,

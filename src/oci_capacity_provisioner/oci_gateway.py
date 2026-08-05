@@ -279,6 +279,7 @@ class OciSdkGateway:
             id=subnet.id,
             display_name=subnet.display_name or "",
             vcn_id=subnet.vcn_id,
+            compartment_id=subnet.compartment_id or "",
             cidr_block=subnet.cidr_block or "",
             lifecycle_state=subnet.lifecycle_state,
             prohibit_public_ip_on_vnic=bool(subnet.prohibit_public_ip_on_vnic),
@@ -312,20 +313,36 @@ class OciSdkGateway:
         example when the caller may launch instances but may not read route
         tables. That is reported as a warning, never as a hard failure.
         """
-        try:
-            gateways = self._oci.pagination.list_call_get_all_results(
-                self._network.list_internet_gateways,
-                compartment_id,
-                vcn_id=subnet.vcn_id,
-            ).data
-        except Exception as exc:  # noqa: BLE001 - degraded check, never fatal
-            return InternetRouteStatus(None, f"Could not list internet gateways: {exc}")
+        # ListInternetGateways is compartment-scoped, and a gateway lives in the
+        # VCN's compartment — commonly a shared network compartment, not the one
+        # instances are launched into. Search the subnet's compartment first and
+        # fall back to the caller's, so a perfectly routed subnet is not reported
+        # as unreachable just because the network lives elsewhere.
+        candidates = [c for c in (subnet.compartment_id, compartment_id) if c]
+        gateways = []
+        for candidate in dict.fromkeys(candidates):
+            try:
+                found = self._oci.pagination.list_call_get_all_results(
+                    self._network.list_internet_gateways,
+                    candidate,
+                    vcn_id=subnet.vcn_id,
+                ).data
+            except Exception as exc:  # noqa: BLE001 - degraded check, never fatal
+                return InternetRouteStatus(None, f"Could not list internet gateways: {exc}")
+            gateways.extend(found)
 
         enabled_gateway_ids = {
             gw.id for gw in gateways if gw.is_enabled and gw.lifecycle_state == "AVAILABLE"
         }
         if not enabled_gateway_ids:
-            return InternetRouteStatus(False, "The VCN has no enabled internet gateway attached.")
+            # Not a definitive "no": the gateway may sit in a compartment this
+            # user cannot enumerate. Saying "cannot confirm" is honest; saying
+            # "no internet gateway" about a working VCN is a false alarm.
+            return InternetRouteStatus(
+                None,
+                "No enabled internet gateway was visible for this VCN in the "
+                "compartments checked; it may live in one you cannot list.",
+            )
 
         route_table_id = subnet.route_table_id
         if not route_table_id:

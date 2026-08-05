@@ -308,6 +308,7 @@ class SubnetInfo:
     id: str
     display_name: str
     vcn_id: str
+    compartment_id: str
     cidr_block: str
     lifecycle_state: str
     prohibit_public_ip_on_vnic: bool

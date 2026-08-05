@@ -279,3 +279,37 @@ def test_ocids_are_masked_in_output(config):
     rendered = " ".join(f"{r.detail} {r.remedy or ''}" for r in report.results)
     assert EXAMPLE_SUBNET not in rendered
     assert EXAMPLE_COMPARTMENT not in rendered
+
+
+def test_internet_gateway_in_another_compartment_is_not_a_false_alarm(config):
+    """A VCN in a shared network compartment is a very common OCI layout.
+
+    ListInternetGateways is compartment-scoped, so searching only the instance
+    compartment reported a correctly-routed subnet as having no gateway.
+    """
+    gateway = FakeOciGateway(scenario_with())
+    seen: list[str] = []
+    original = gateway.check_internet_route
+
+    def spy(subnet, compartment_id):
+        seen.append(subnet.compartment_id)
+        return original(subnet, compartment_id)
+
+    gateway.check_internet_route = spy  # type: ignore[method-assign]
+    run_doctor(config, gateway)
+    assert seen, "the route check never ran"
+    assert seen[0], "the subnet's own compartment must be available to the check"
+
+
+def test_unlistable_gateways_are_reported_as_unconfirmed_not_absent(config):
+    """'Cannot tell' must never be rendered as 'definitely broken'."""
+    from oci_capacity_provisioner.models import InternetRouteStatus
+
+    gateway = FakeOciGateway(scenario_with())
+    gateway.check_internet_route = lambda subnet, compartment_id: InternetRouteStatus(  # type: ignore[method-assign]
+        None, "No enabled internet gateway was visible in the compartments checked."
+    )
+    report = run_doctor(config, gateway)
+    check = result_for(report, "network.internet_route")
+    assert check.status is CheckStatus.WARN
+    assert report.ok, "an unconfirmable route must not block the launch"
