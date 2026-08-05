@@ -50,6 +50,7 @@ from oci_capacity_provisioner.state import StateStore, request_fingerprint
 from oci_capacity_provisioner.ui import (
     ConsoleReporter,
     build_console,
+    emit,
     render_checks,
     render_launch_request,
 )
@@ -178,8 +179,12 @@ def _root(
 
 @app.command()
 def version() -> None:
-    """Print the package version."""
-    console.print(__version__)
+    """Print the package version.
+
+    Plain stdout, so `VERSION=$(oci-capacity-provisioner version)` yields exactly
+    the version and nothing else — the release workflow depends on that.
+    """
+    emit(__version__)
 
 
 # ---------------------------------------------------------------------------
@@ -696,9 +701,9 @@ def _report_outcome(config: ProvisionerConfig, outcome: Any) -> ExitCode:
             console.print(f"  private IP          : {outcome.vnic.private_ip or '-'}")
             console.print(f"  public IP           : {outcome.vnic.public_ip or '-'}")
             if outcome.vnic.public_ip:
-                console.print(
-                    f"\n  [heading]ssh {DEFAULT_SSH_USERNAME}@{outcome.vnic.public_ip}[/heading]"
-                )
+                # Plain and unwrapped: this is the line people copy.
+                console.print()
+                emit(f"  ssh {DEFAULT_SSH_USERNAME}@{outcome.vnic.public_ip}")
                 console.print(
                     "  [muted]Add -i <path-to-private-key> if the matching key is not your "
                     "SSH default.[/muted]"
@@ -775,7 +780,8 @@ def status(
             console.print(f"  private IP          : {vnic.private_ip or '-'}")
             console.print(f"  public IP           : {vnic.public_ip or '-'}")
             if vnic.public_ip:
-                console.print(f"\n  ssh {DEFAULT_SSH_USERNAME}@{vnic.public_ip}")
+                console.print()
+                emit(f"  ssh {DEFAULT_SSH_USERNAME}@{vnic.public_ip}")
 
     _print_local_state(config)
 

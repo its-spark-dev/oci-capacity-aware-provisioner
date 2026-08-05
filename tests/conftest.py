@@ -8,6 +8,7 @@ or SSH keys.
 from __future__ import annotations
 
 import base64
+import os
 import struct
 from collections.abc import Iterator
 from pathlib import Path
@@ -19,6 +20,17 @@ from oci_capacity_provisioner.constants import ENV_STATE_DIR
 from oci_capacity_provisioner.models import ProvisionerConfig
 from oci_capacity_provisioner.state import StateStore
 from oci_capacity_provisioner.testing import FakeOciGateway, Scenario
+
+# Force colour before any test module imports the CLI. The CLI builds its Rich
+# Console at module scope, so this cannot be done from a fixture — by then the
+# console already exists and has decided whether to emit ANSI.
+#
+# CI sets FORCE_COLOR=1 and a developer's terminal usually does not, and that
+# difference hid a real defect: Rich's highlighter injects ANSI *inside* tokens,
+# so `$(oci-capacity-provisioner version)` did not equal the version and the
+# release workflow's check failed. Pinning it here makes local runs catch that
+# class of bug instead of leaving it to CI.
+os.environ["FORCE_COLOR"] = "1"
 
 EXAMPLE_COMPARTMENT = "ocid1.compartment.oc1..aaaaaaaaexamplecompartment"
 EXAMPLE_SUBNET = "ocid1.subnet.oc1.iad.aaaaaaaaexamplesubnet"

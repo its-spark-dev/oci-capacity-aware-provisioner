@@ -13,6 +13,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Any, Protocol
 
+import typer
 from rich.console import Console
 from rich.table import Table
 from rich.theme import Theme
@@ -39,7 +40,25 @@ _STATUS_STYLE = {
 
 
 def build_console(*, stderr: bool = False, no_color: bool = False) -> Console:
-    return Console(theme=_THEME, stderr=stderr, no_color=no_color, soft_wrap=False)
+    """Build a console that styles only what we ask it to.
+
+    ``highlight=False`` matters beyond aesthetics. Rich's automatic highlighter
+    colours numbers, paths, and URLs by inserting ANSI sequences *inside* a
+    token, so `0.1.0` becomes `ESC[1;36m0.1ESC[0m.ESC[1;36m0ESC[0m`. Anything
+    downstream that captures or copies our output — a script reading the version,
+    a user pasting the ssh command — then gets a corrupted string. Explicit
+    markup in the format strings still applies.
+    """
+    return Console(theme=_THEME, stderr=stderr, no_color=no_color, soft_wrap=False, highlight=False)
+
+
+def emit(text: str) -> None:
+    """Print a line that must survive being captured, piped, or pasted.
+
+    Bypasses Rich entirely: no styling, no highlighting, and no wrapping at the
+    terminal width. Use for version strings and for commands the user will copy.
+    """
+    typer.echo(text)
 
 
 class Reporter(Protocol):

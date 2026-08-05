@@ -110,7 +110,7 @@ First public release.
 
 ### Safety hardening
 
-A pre-publication audit found nine defects in this release candidate, all in
+A pre-publication audit and the first CI run found ten defects in this release candidate, all in
 paths the suite did not yet cover. They are recorded here rather than folded
 silently into the feature list, because each one explains why a guardrail has
 the shape it does — and because two of them were fail-opens in the cost
@@ -155,6 +155,11 @@ a regression test.
   `ListInternetGateways` is compartment-scoped, so a VCN in a shared network
   compartment was reported as having no gateway at all. When none is visible,
   the result is now "cannot confirm" rather than a false "none exists".
+- **`version` and the SSH command are plain text.** Rich's automatic highlighter
+  coloured tokens by inserting ANSI *inside* them, so
+  `$(oci-capacity-provisioner version)` did not equal the version — breaking the
+  release workflow's own consistency check — and the ssh command users copy
+  carried escape sequences. Highlighting is off and both now bypass Rich.
 - **`token_expired` tolerates a naive timestamp.** A hand-edited or
   foreign-written `token_issued_at` raised `TypeError` from the aware/naive
   subtraction, outside the `ValueError` guard, crashing the run.

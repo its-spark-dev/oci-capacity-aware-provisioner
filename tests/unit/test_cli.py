@@ -339,3 +339,29 @@ def test_debug_flag_is_accepted(tmp_path: Path):
 def test_simulation_mode_announces_itself(config_file: Path, scenario_file: Path):
     result = invoke("status", "--config", str(config_file))
     assert "Simulation mode" in result.output
+
+
+def test_version_output_is_machine_readable():
+    """`VERSION=$(oci-capacity-provisioner version)` must yield exactly the version.
+
+    Rich's automatic highlighter used to colour the number by inserting ANSI
+    inside the token, so the captured string was not '0.1.0' and the release
+    workflow's version check failed. Colour is forced on in the test environment,
+    so this asserts the real, escaped output.
+    """
+    result = invoke("version")
+    assert result.exit_code == 0
+    assert result.output.strip() == __version__
+    assert "\x1b" not in result.output, "version output must carry no ANSI escapes"
+
+
+def test_the_ssh_command_is_plain_and_unwrapped(config_file: Path, scenario_file: Path):
+    """It is the one line users copy; escapes or a line break would break it."""
+    invoke("launch", "--config", str(config_file), "--once")
+    result = invoke("status", "--config", str(config_file))
+    ssh_lines = [
+        line for line in result.output.splitlines() if line.strip().startswith("ssh ubuntu@")
+    ]
+    assert ssh_lines, "no ssh command was printed"
+    assert "\x1b" not in ssh_lines[0]
+    assert ssh_lines[0].strip() == "ssh ubuntu@203.0.113.42"
