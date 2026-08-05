@@ -132,10 +132,18 @@ class RunState:
             return True
         try:
             issued = datetime.fromisoformat(self.token_issued_at)
-        except ValueError:
+        except (ValueError, TypeError):
             return True
+        if issued.tzinfo is None:
+            # A hand-edited or foreign-written state file can carry a naive
+            # timestamp; subtracting it from an aware one raises TypeError.
+            # Assume UTC rather than crashing a run over a bookkeeping field.
+            issued = issued.replace(tzinfo=UTC)
         moment = now or utc_now()
-        return (moment - issued).total_seconds() >= TOKEN_MAX_AGE_SECONDS
+        try:
+            return (moment - issued).total_seconds() >= TOKEN_MAX_AGE_SECONDS
+        except (TypeError, OverflowError):
+            return True
 
     def rotate_token(self, now: datetime | None = None) -> None:
         """Abandon the current token generation and start a new one."""

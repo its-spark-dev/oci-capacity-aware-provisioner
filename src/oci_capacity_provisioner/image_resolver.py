@@ -17,9 +17,16 @@ from __future__ import annotations
 import re
 from typing import Final
 
-from oci_capacity_provisioner.errors import ConfigError, PrecheckError
+from oci_capacity_provisioner.errors import (
+    ConfigError,
+    ErrorCategory,
+    PrecheckError,
+    classify_exception,
+    describe_category,
+)
 from oci_capacity_provisioner.models import ImageSection, ResolvedImage
 from oci_capacity_provisioner.oci_gateway import OciGateway
+from oci_capacity_provisioner.redaction import mask_ocid
 
 # Oracle's Arm platform images carry the architecture in the display name, for
 # example "Canonical-Ubuntu-24.04-aarch64-2025.01.20-0". There is no dedicated
@@ -80,12 +87,26 @@ def verify_pinned_image(gateway: OciGateway, image_id: str, *, shape: str) -> Re
     try:
         image = gateway.get_image(image_id)
     except Exception as exc:
+        classified = classify_exception(exc)
+        if classified.category in {ErrorCategory.NOT_FOUND, ErrorCategory.PERMISSION}:
+            # The overwhelmingly common cause, and worth naming directly.
+            remedy = (
+                "Image OCIDs are region-specific. Confirm the image exists in "
+                f"{gateway.region} and that your policy grants read access to it, or "
+                "leave image_id empty to resolve one automatically."
+            )
+        else:
+            # Do NOT blame the region for a throttle or a network blip: a wrong
+            # remedy sends people to debug the wrong thing.
+            remedy = (
+                f"{describe_category(classified.category)} This is not an image "
+                "problem — retry once the underlying issue clears."
+            )
         raise PrecheckError(
-            f"Image {image_id} could not be read in region {gateway.region}.",
-            remedy=(
-                "Image OCIDs are region-specific. Confirm the image exists in this "
-                "region, or leave image_id empty to resolve one automatically."
-            ),
+            f"Image {mask_ocid(image_id)} could not be read in {gateway.region} "
+            f"({classified.category}"
+            f"{f' / {classified.code}' if classified.code else ''}).",
+            remedy=remedy,
         ) from exc
 
     if is_windows(image):
@@ -94,7 +115,24 @@ def verify_pinned_image(gateway: OciGateway, image_id: str, *, shape: str) -> Re
             remedy="Choose a Linux Arm image; this tool provisions Ubuntu by default.",
         )
 
-    if not gateway.image_supports_shape(image_id, shape):
+    try:
+        compatible = gateway.image_supports_shape(image_id, shape)
+    except Exception as exc:
+        # Never let this escape unclassified. Shape compatibility is the check
+        # that keeps an x86 image off an Arm shape, so not being able to run it
+        # must stop the launch with an explanation, not a raw SDK exception.
+        classified = classify_exception(exc)
+        raise PrecheckError(
+            f"Could not confirm that image {mask_ocid(image_id)} supports {shape} "
+            f"({classified.category}"
+            f"{f' / {classified.code}' if classified.code else ''}).",
+            remedy=(
+                f"{describe_category(classified.category)} Refusing to launch without "
+                "that confirmation, because an incompatible image cannot boot."
+            ),
+        ) from exc
+
+    if not compatible:
         raise PrecheckError(
             f"Image {image.display_name!r} is not compatible with {shape}.",
             remedy=(

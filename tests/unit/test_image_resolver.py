@@ -17,6 +17,7 @@ from oci_capacity_provisioner.image_resolver import (
 )
 from oci_capacity_provisioner.models import ImageSection, ResolvedImage
 from oci_capacity_provisioner.testing import FakeOciGateway
+from oci_capacity_provisioner.testing.fake_gateway import make_service_error
 from tests.conftest import EXAMPLE_COMPARTMENT
 
 NOW = datetime(2026, 1, 1, tzinfo=UTC)
@@ -142,7 +143,7 @@ def test_pinned_image_incompatible_with_the_shape_is_rejected(gateway: FakeOciGa
 
 def test_pinned_image_from_another_region_explains_itself(gateway: FakeOciGateway, monkeypatch):
     def boom(_image_id):
-        raise RuntimeError("NotAuthorizedOrNotFound")
+        raise make_service_error(404, "NotAuthorizedOrNotFound", "not found")
 
     monkeypatch.setattr(gateway, "get_image", boom)
     with pytest.raises(PrecheckError, match="could not be read") as excinfo:

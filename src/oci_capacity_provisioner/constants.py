@@ -42,6 +42,11 @@ TRANSIENT_BACKOFF_BASE_SECONDS: Final = 2.0
 TRANSIENT_BACKOFF_MAX_SECONDS: Final = 60.0
 TRANSIENT_MAX_ATTEMPTS: Final = 4
 
+# How many times one availability domain may mint a fresh idempotency token
+# after OCI rejects the previous one. Bounded so a service that keeps rejecting
+# tokens cannot spin a domain forever.
+MAX_TOKEN_ROTATIONS_PER_DOMAIN: Final = 1
+
 # ---------------------------------------------------------------------------
 # Instance defaults
 # ---------------------------------------------------------------------------
