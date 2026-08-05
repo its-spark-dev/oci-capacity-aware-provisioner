@@ -710,6 +710,12 @@ def _report_outcome(config: ProvisionerConfig, outcome: Any) -> ExitCode:
         f"  attempts: {outcome.attempts}  rounds: {outcome.rounds}  "
         f"display name: {config.instance.display_name}"
     )
+    if outcome.fatal:
+        # Not a capacity outcome: something is wrong and waiting will not fix
+        # it. Exit 1 so a supervisor treats it as a failure.
+        if outcome.error_category:
+            console.print(f"  error category: {outcome.error_category}")
+        return ExitCode.FATAL
     return ExitCode.CAPACITY_EXHAUSTED
 
 

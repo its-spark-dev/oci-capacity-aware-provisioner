@@ -470,3 +470,10 @@ class LaunchOutcome:
     rounds: int = 0
     already_existed: bool = False
     observations: list[CapacityObservation] = field(default_factory=list)
+
+    # Distinguishes "no capacity within the budget" (a normal, retry-later
+    # outcome) from "stopped because something is wrong". They must not share an
+    # exit code: a systemd unit that treats capacity exhaustion as success would
+    # otherwise silently swallow a permission or quota failure too.
+    fatal: bool = False
+    error_category: str | None = None
