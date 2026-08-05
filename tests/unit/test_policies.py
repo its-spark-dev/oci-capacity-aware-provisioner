@@ -17,6 +17,7 @@ from oci_capacity_provisioner.policies import (
     ResourceUsage,
     evaluate_guardrails,
     is_consuming_instance,
+    is_consuming_volume,
     is_live_instance,
     summarise_usage,
 )
@@ -98,10 +99,27 @@ def test_terminated_instances_are_free():
     assert not is_live_instance("TERMINATED")
 
 
-def test_lifecycle_check_is_case_insensitive_and_none_safe():
+def test_lifecycle_check_is_case_insensitive():
     assert is_live_instance("running")
-    assert not is_live_instance(None)
-    assert not is_live_instance("")
+    assert not is_live_instance("terminated")
+
+
+@pytest.mark.parametrize("state", [None, "", "SOME_STATE_ORACLE_ADDS_LATER"])
+def test_unknown_or_missing_lifecycle_states_fail_closed(state):
+    """An allowlist here would be a fail-open in the two most critical predicates.
+
+    If Oracle adds an instance state — it has before — an allowlist would treat
+    it as free: a same-named instance in that state would not block a launch,
+    and its OCPUs would not count against the allowance. Only TERMINATED
+    definitively releases resources, so everything else counts.
+    """
+    assert is_live_instance(state)
+    assert is_consuming_instance(state)
+
+
+def test_unknown_volume_states_also_fail_closed():
+    assert is_consuming_volume("SOME_STATE_ORACLE_ADDS_LATER")
+    assert not is_consuming_volume("TERMINATED")
 
 
 def test_summarise_counts_only_a1_instances():

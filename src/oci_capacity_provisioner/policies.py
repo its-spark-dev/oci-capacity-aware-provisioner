@@ -58,11 +58,21 @@ class FreeTierPolicy:
 
 DEFAULT_POLICY: Final = FreeTierPolicy()
 
-# Instance lifecycle states that still consume (or are about to consume) the A1
-# allowance. Taken from oci.core.models.Instance.LIFECYCLE_STATE_*; TERMINATED
-# is the only state that definitively frees the resources, and TERMINATING is
-# counted because the release is not complete until it leaves that state.
-CONSUMING_INSTANCE_STATES: Final[frozenset[str]] = frozenset(
+# Only TERMINATED definitively frees an instance's allocation. Everything else —
+# including a state Oracle adds after this release — is treated as consuming it.
+#
+# This is deliberately a denylist. An allowlist would silently treat an
+# unrecognised lifecycle state as free, which is a fail-open in the two most
+# safety-critical predicates in the project: "is this a duplicate?" and "does
+# this count against the allowance?". Oracle has added instance states before
+# (MOVING), and an unknown state is far more likely to be a live instance than a
+# freed one.
+TERMINAL_INSTANCE_STATES: Final[frozenset[str]] = frozenset({"TERMINATED"})
+TERMINAL_VOLUME_STATES: Final[frozenset[str]] = frozenset({"TERMINATED"})
+
+# Retained for documentation and for the doctor output: the states Oracle
+# documents today. Not used as a gate — see the denylists above.
+KNOWN_CONSUMING_INSTANCE_STATES: Final[frozenset[str]] = frozenset(
     {
         "MOVING",
         "PROVISIONING",
@@ -75,29 +85,34 @@ CONSUMING_INSTANCE_STATES: Final[frozenset[str]] = frozenset(
     }
 )
 
-# States that make an instance a duplicate of a same-named launch request. This
-# is the same set as above: anything not yet TERMINATED means a second launch
-# would produce two instances sharing a display name.
-LIVE_INSTANCE_STATES: Final[frozenset[str]] = CONSUMING_INSTANCE_STATES
-
-VOLUME_CONSUMING_STATES: Final[frozenset[str]] = frozenset(
-    {"PROVISIONING", "RESTORING", "AVAILABLE", "TERMINATING", "FAULTY"}
-)
-
 
 def is_live_instance(state: str | None) -> bool:
-    """True when an instance in ``state`` blocks a same-named launch."""
-    return bool(state) and str(state).upper() in LIVE_INSTANCE_STATES
+    """True when an instance in ``state`` blocks a same-named launch.
+
+    An absent or unrecognised state counts as live. An instance we can see but
+    cannot classify must not be assumed gone.
+    """
+    if not state:
+        return True
+    return str(state).upper() not in TERMINAL_INSTANCE_STATES
 
 
 def is_consuming_instance(state: str | None) -> bool:
-    """True when an instance in ``state`` still counts against the A1 allowance."""
-    return bool(state) and str(state).upper() in CONSUMING_INSTANCE_STATES
+    """True when an instance in ``state`` still counts against the A1 allowance.
+
+    ``STOPPED`` counts: a stopped instance keeps its OCPU and memory
+    allocation. Only ``TERMINATED`` releases it.
+    """
+    if not state:
+        return True
+    return str(state).upper() not in TERMINAL_INSTANCE_STATES
 
 
 def is_consuming_volume(state: str | None) -> bool:
     """True when a volume in ``state`` still counts against the storage allowance."""
-    return bool(state) and str(state).upper() in VOLUME_CONSUMING_STATES
+    if not state:
+        return True
+    return str(state).upper() not in TERMINAL_VOLUME_STATES
 
 
 # ---------------------------------------------------------------------------
