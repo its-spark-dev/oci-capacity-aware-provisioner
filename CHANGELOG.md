@@ -11,6 +11,49 @@ release and always gets its own entry naming the number.**
 
 ## [Unreleased]
 
+### Fixed
+
+Found by a pre-publication audit; all are fail-open or misreporting defects in
+paths the test suite did not previously cover.
+
+- **Usage is measured tenancy-wide.** Free-tier usage is now totalled across
+  every compartment the caller can enumerate, not just the one named in
+  `config.toml`. The allowance is tenancy-wide, so an A1 instance in another
+  compartment consumes it; measuring one compartment could report zero usage and
+  permit a launch that took the tenancy to double the allowance. `doctor`
+  reports `allowance.scope` and warns when the sweep cannot be proven complete.
+- **Usage is measured across the whole region.** Restricting
+  `[retry].availability_domains` no longer narrows the usage measurement. Boot
+  volumes are listed per availability domain, so launching into a subset while
+  measuring only that subset undercounted the 200 GB storage ceiling.
+- **Unknown lifecycle states now count.** Duplicate detection and usage
+  accounting used an allowlist of known states, so a state Oracle added after
+  this release would be treated as free — a same-named instance in it would not
+  block a launch, and its OCPUs would not count. Only `TERMINATED` releases
+  resources; everything else, including an absent or unrecognised state, counts.
+- **Fatal errors no longer exit 5.** Every unsuccessful run exited with
+  `CAPACITY_EXHAUSTED`, including authentication, permission, quota, and billing
+  failures. The documented systemd unit treats exit 5 as success, so a
+  permission failure was reported to the supervisor as a successful run. Fatal
+  outcomes now exit 1 and print the error category.
+- **Idempotency-token rejection is bounded.** A repeated
+  `409 InvalidatedRetryToken` retried the same availability domain with no
+  attempt cap and no backoff, which could send an unbounded stream of
+  `LaunchInstance` calls — the exact behaviour this project exists to prevent.
+  Rotation is now capped per domain.
+- **Pre-flight failures are always classified.** A throttle or transport error
+  during image resolution or availability-domain discovery escaped as an
+  unclassified `ServiceError`, surfacing as "Unexpected error" with no remedy.
+  Every pre-flight step now fails closed with a category and guidance, and a
+  failure to confirm image/shape compatibility blocks the launch instead of
+  propagating raw.
+- **Image errors no longer misattribute the cause.** A throttle while reading a
+  pinned image was reported as a region mismatch, sending users to debug the
+  wrong thing.
+- **`token_expired` tolerates a naive timestamp.** A hand-edited or
+  foreign-written `token_issued_at` raised `TypeError` from the aware/naive
+  subtraction, outside the `ValueError` guard, crashing the run.
+
 ## [0.1.0] - 2026-08-05
 
 First public release.

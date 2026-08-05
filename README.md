@@ -176,6 +176,14 @@ key_file=~/.oci/oci_api_key.pem
 chmod 600 ~/.oci/config
 ```
 
+The `fingerprint` must match the key in `key_file`. If a launch later fails with
+`NotAuthenticated`, this is the first thing to check — compute it from your own
+key and compare against what the Console shows:
+
+```bash
+openssl rsa -pubout -outform DER -in ~/.oci/oci_api_key.pem 2>/dev/null | openssl md5 -c
+```
+
 ### 4. Confirm it works
 
 ```bash
@@ -424,13 +432,52 @@ What the tool enforces, as of 0.1.0:
 - No additional block volumes, no dedicated hosts, no capacity reservations, no
   preemptible instances.
 
-Before each run it lists every non-terminated A1 instance and every live volume,
-totals them, adds the request, and compares against those ceilings. **If it
-cannot complete that measurement — a permission error, an empty availability
-domain list — it refuses to launch.** Not knowing is never treated as zero.
+Before each run it lists every non-terminated A1 instance and every live volume
+across **every compartment your user can see**, totals them, adds the request,
+and compares against those ceilings. **If it cannot complete that measurement —
+a permission error, an empty availability domain list — it refuses to launch.**
+Not knowing is never treated as zero.
 
-Two things it does **not** do: it does not terminate anything, and it does not
-watch for cost after the instance exists. Set a budget alert in the OCI Console.
+### The ceilings are tenancy-wide totals, not per-instance
+
+2 OCPUs and 12 GB is what your **whole tenancy** may hold, not what one instance
+may be. So:
+
+- One 2 OCPU / 12 GB instance uses the entire allowance.
+- Two 1 OCPU / 6 GB instances also use the entire allowance, and are a perfectly
+  valid way to split it — set `ocpus = 1` and `memory_gb = 6` in `config.toml`.
+- **If you already have an A1 instance using the allowance, `launch` will refuse
+  to create another. That is correct behaviour, not a bug.** It refuses even
+  when the existing instance has a completely different name, and even when it
+  is `STOPPED` — a stopped instance still holds its allocation. `doctor` shows
+  you the projection:
+
+  ```
+  FAIL  allowance.projection   Projected A1 OCPUs 4 would exceed the Always Free
+                               allowance of 2 (currently 2 in use across 1 instance(s)).
+  ```
+
+  To proceed, terminate the existing instance yourself, or lower `ocpus` and
+  `memory_gb` so the total fits.
+
+- If your user cannot list every compartment in the tenancy, `doctor` reports
+  `allowance.scope: WARN` and says so. The totals may then undercount, because
+  an A1 instance in a compartment you cannot see still consumes the allowance.
+
+### What this tool does not do
+
+- **It never terminates or deletes anything.** Existing instances, boot volumes,
+  and block volumes are read and counted, never touched. Cleaning up is yours to
+  do in the Console.
+- **It does not watch for cost after the instance exists.** The guardrails run
+  before a launch; nothing runs afterwards.
+- **A budget does not stop billing.** Set one in the OCI Console under
+  *Governance & Administration → Budgets* — but understand that an OCI budget
+  **only sends an alert when a threshold is crossed. It does not block, cap, or
+  prevent charges.** Nothing in OCI does. A budget tells you a bill is coming;
+  it does not stop it.
+- **A successful capacity report is not a guarantee.** It does not reserve
+  anything, and a launch immediately afterwards can still fail.
 
 ---
 
@@ -817,6 +864,47 @@ no instance is being created — never while a run is in progress.
 Working as intended. A live instance with the same `display_name` makes `launch`
 a no-op that exits `0`. To provision a second instance, change `display_name` —
 but check the allowance first; two 2-OCPU instances exceed it.
+</details>
+
+<details>
+<summary><b>"Projected A1 OCPUs would exceed the Always Free allowance" — but I only want one instance</b></summary>
+
+Also working as intended, and the most common surprise. The ceiling is a
+**tenancy-wide total**, so an A1 instance you already have — under any name, in
+any compartment you can see, even `STOPPED` — consumes it.
+
+```
+oci-capacity-provisioner doctor      # shows current usage and the projection
+oci-capacity-provisioner status      # shows the instance this config targets
+```
+
+Then either terminate the existing instance in the Console (and delete its boot
+volume), or split the allowance: set `ocpus = 1` and `memory_gb = 6` so two
+instances fit.
+
+There is no flag to raise the ceiling. See
+[ADR 0003](docs/adr/0003-non-bypassable-cost-guardrails.md).
+</details>
+
+<details>
+<summary><b>doctor says allowance.scope: WARN</b></summary>
+
+Your user cannot enumerate every compartment in the tenancy, so the usage totals
+are measured over only the compartments it can see. Since the allowance is
+tenancy-wide, the totals may undercount, and a launch that looks safe might take
+the tenancy over.
+
+The tool still runs — locking out every user on a restricted IAM policy would be
+worse — but it tells you rather than pretending the narrower number is the whole
+picture. To clear it, ask for:
+
+```
+Allow group <your-group> to inspect compartments in tenancy
+Allow group <your-group> to inspect instance-family in tenancy
+Allow group <your-group> to inspect volume-family in tenancy
+```
+
+Or check the compartments you cannot see yourself before launching.
 </details>
 
 <details>

@@ -58,6 +58,33 @@ Before any launch request, `usage.py` lists every non-terminated A1 instance and
 every live boot and block volume across all availability domains, and totals
 them. `policies.evaluate_guardrails` adds the pending request and compares.
 
+#### Measurement is tenancy-wide, because the allowance is
+
+An early version measured only the compartment named in `config.toml`. That was
+a fail-open, and a serious one: an A1 instance in *any* compartment consumes the
+allowance, so a user pointing the tool at an empty compartment would see zero
+usage and be allowed to launch a second 2-OCPU instance — taking the tenancy to
+double the allowance, billable on a pay-as-you-go account.
+
+Measurement therefore sweeps every compartment the caller can enumerate, and
+deduplicates by OCID (a root-compartment listing and a child listing can return
+the same resource). Two failure modes are treated differently on purpose:
+
+- **The configured compartment cannot be measured** → unmeasurable, and every
+  guardrail refuses. This is the compartment we were pointed at; not being able
+  to read it means we know nothing.
+- **Some other compartment cannot be measured** → the sweep is marked
+  incomplete, `doctor` raises `allowance.scope: WARN` naming the reason, and the
+  run proceeds on the totals that *were* obtained.
+
+The second case is a deliberate, disclosed weakening. Failing closed there would
+lock out every user on a restricted IAM policy — common in a corporate tenancy,
+where a user is scoped to one compartment and has no way to see the rest. Such a
+user cannot answer the tenancy-wide question with any tool, so refusing to run
+would trade a real capability for a guarantee we could not deliver anyway. What
+the tool owes them is honesty about what it measured, and that is what the
+warning provides.
+
 Two properties matter as much as the numbers:
 
 **It fails closed.** If usage cannot be measured — a permission error, an empty
