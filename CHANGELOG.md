@@ -11,48 +11,7 @@ release and always gets its own entry naming the number.**
 
 ## [Unreleased]
 
-### Fixed
-
-Found by a pre-publication audit; all are fail-open or misreporting defects in
-paths the test suite did not previously cover.
-
-- **Usage is measured tenancy-wide.** Free-tier usage is now totalled across
-  every compartment the caller can enumerate, not just the one named in
-  `config.toml`. The allowance is tenancy-wide, so an A1 instance in another
-  compartment consumes it; measuring one compartment could report zero usage and
-  permit a launch that took the tenancy to double the allowance. `doctor`
-  reports `allowance.scope` and warns when the sweep cannot be proven complete.
-- **Usage is measured across the whole region.** Restricting
-  `[retry].availability_domains` no longer narrows the usage measurement. Boot
-  volumes are listed per availability domain, so launching into a subset while
-  measuring only that subset undercounted the 200 GB storage ceiling.
-- **Unknown lifecycle states now count.** Duplicate detection and usage
-  accounting used an allowlist of known states, so a state Oracle added after
-  this release would be treated as free — a same-named instance in it would not
-  block a launch, and its OCPUs would not count. Only `TERMINATED` releases
-  resources; everything else, including an absent or unrecognised state, counts.
-- **Fatal errors no longer exit 5.** Every unsuccessful run exited with
-  `CAPACITY_EXHAUSTED`, including authentication, permission, quota, and billing
-  failures. The documented systemd unit treats exit 5 as success, so a
-  permission failure was reported to the supervisor as a successful run. Fatal
-  outcomes now exit 1 and print the error category.
-- **Idempotency-token rejection is bounded.** A repeated
-  `409 InvalidatedRetryToken` retried the same availability domain with no
-  attempt cap and no backoff, which could send an unbounded stream of
-  `LaunchInstance` calls — the exact behaviour this project exists to prevent.
-  Rotation is now capped per domain.
-- **Pre-flight failures are always classified.** A throttle or transport error
-  during image resolution or availability-domain discovery escaped as an
-  unclassified `ServiceError`, surfacing as "Unexpected error" with no remedy.
-  Every pre-flight step now fails closed with a category and guidance, and a
-  failure to confirm image/shape compatibility blocks the launch instead of
-  propagating raw.
-- **Image errors no longer misattribute the cause.** A throttle while reading a
-  pinned image was reported as a region mismatch, sending users to debug the
-  wrong thing.
-- **`token_expired` tolerates a naive timestamp.** A hand-edited or
-  foreign-written `token_issued_at` raised `TypeError` from the aware/naive
-  subtraction, outside the `ValueError` guard, crashing the run.
+Nothing yet.
 
 ## [0.1.0] - 2026-08-05
 
@@ -77,9 +36,12 @@ First public release.
   shape, architecture, or paid alternative at any level.
 - Tenancy-wide Always Free ceilings measured against live OCI state before every
   run: 2 A1 OCPUs, 12 GB A1 memory, 200 GB combined boot and block storage, at
-  most 2 A1 instances, boot volumes between 50 and 200 GB.
+  most 2 A1 instances, boot volumes between 50 and 200 GB. The ceilings are
+  totals for the whole tenancy, not per-instance sizes.
+- Usage is totalled across every compartment the caller can enumerate and every
+  availability domain in the region, and deduplicated by OCID.
 - Fail-closed accounting: if current usage cannot be measured, no launch request
-  is sent.
+  is sent. Only `TERMINATED` resources are counted as released.
 - No CLI flag, environment variable, or config key relaxes any ceiling.
 
 #### Duplicate prevention and idempotency
@@ -126,7 +88,9 @@ First public release.
 - Graceful `SIGINT`/`SIGTERM` shutdown from an interruptible wait: the in-flight
   call finishes, state is saved, the lock is released, exit 130.
 - Distinct exit codes for success, configuration errors, pre-flight failures,
-  capacity exhaustion, a held lock, and interruption.
+  a fatal error, capacity exhaustion, a held lock, and interruption. Capacity
+  exhaustion (5) and a fatal error (1) are deliberately different, so a
+  supervisor can treat "try again later" and "something is wrong" differently.
 - Optional generic JSON webhook on terminal events only. The URL is read from
   `OCI_CAPACITY_WEBHOOK_URL` and is deliberately not a config field.
 
@@ -143,6 +107,57 @@ First public release.
 - CI on Linux and macOS across Python 3.12 and 3.13: lint, strict type checking,
   tests with a 90% coverage gate, packaging validation, a clean-environment wheel
   install, and a secret and attribution scan.
+
+### Safety hardening
+
+A pre-publication audit found nine defects in this release candidate, all in
+paths the suite did not yet cover. They are recorded here rather than folded
+silently into the feature list, because each one explains why a guardrail has
+the shape it does — and because two of them were fail-opens in the cost
+guardrail, which is the promise this project is built around. Every one now has
+a regression test.
+
+- **Usage is measured tenancy-wide.** Free-tier usage is totalled across every
+  compartment the caller can enumerate, not just the one named in `config.toml`.
+  The allowance is tenancy-wide, so an A1 instance in another compartment
+  consumes it; measuring one compartment reported zero usage and would have
+  permitted a launch taking the tenancy to double the allowance. `doctor` reports
+  `allowance.scope` and warns when the sweep cannot be proven complete.
+- **Usage is measured across the whole region.** Restricting
+  `[retry].availability_domains` no longer narrows the usage measurement. Boot
+  volumes are listed per availability domain, so launching into a subset while
+  measuring only that subset undercounted the 200 GB storage ceiling.
+- **Unknown lifecycle states count as consuming.** Duplicate detection and usage
+  accounting matched an allowlist of known states, so a state Oracle adds later
+  would be treated as free — a same-named instance in it would not block a
+  launch, and its OCPUs would not count. Only `TERMINATED` releases resources;
+  everything else, including an absent or unrecognised state, counts.
+- **Fatal errors exit 1, not 5.** Every unsuccessful run returned
+  `CAPACITY_EXHAUSTED`, including authentication, permission, quota, and billing
+  failures. The systemd unit in the docs sets `SuccessExitStatus=0 5 130`, so a
+  permission failure would have been reported to the supervisor as success.
+  Fatal outcomes now exit 1 and print the error category.
+- **Idempotency-token rejection is bounded.** A repeated
+  `409 InvalidatedRetryToken` retried the same availability domain with no
+  attempt cap and no backoff, which could have sent an unbounded stream of
+  `LaunchInstance` calls — the exact behaviour this project exists to prevent.
+  Rotation is now capped per domain.
+- **Pre-flight failures are always classified.** A throttle or transport error
+  during image resolution or availability-domain discovery escaped as an
+  unclassified `ServiceError`, surfacing as "Unexpected error" with no remedy.
+  Every pre-flight step now fails closed with a category and guidance, and a
+  failure to confirm image/shape compatibility blocks the launch rather than
+  propagating raw.
+- **Image errors no longer misattribute the cause.** A throttle while reading a
+  pinned image was reported as a region mismatch, sending users to debug the
+  wrong thing.
+- **The internet-gateway check searches the VCN's compartment.**
+  `ListInternetGateways` is compartment-scoped, so a VCN in a shared network
+  compartment was reported as having no gateway at all. When none is visible,
+  the result is now "cannot confirm" rather than a false "none exists".
+- **`token_expired` tolerates a naive timestamp.** A hand-edited or
+  foreign-written `token_issued_at` raised `TypeError` from the aware/naive
+  subtraction, outside the `ValueError` guard, crashing the run.
 
 ### Security
 - Private key material is never read, copied, stored, or logged.
