@@ -1,0 +1,114 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: "Tag or ref to build"
+        required: true
+        type: string
+
+# Deliberately no PyPI publication step and no PyPI token. Distributions are
+# attached to the GitHub Release; installing from a Git tag or a downloaded
+# wheel is the supported path for 0.1.0.
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build distributions
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ inputs.ref || github.ref }}
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: pyproject.toml
+
+      - name: Install
+        run: python -m pip install -e '.[dev]'
+
+      - name: Verify the tag matches the package version
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          set -euo pipefail
+          tag_version="${GITHUB_REF_NAME#v}"
+          package_version=$(python -c "
+          import tomllib, pathlib
+          print(tomllib.loads(pathlib.Path('pyproject.toml').read_text())['project']['version'])
+          ")
+          echo "tag: $tag_version   pyproject: $package_version"
+          if [[ "$tag_version" != "$package_version" ]]; then
+            echo "::error::Tag $GITHUB_REF_NAME does not match version $package_version."
+            exit 1
+          fi
+
+      - name: Run the full check suite
+        run: |
+          ruff format --check .
+          ruff check .
+          mypy
+          pytest tests/unit -q
+          pytest tests/e2e -m e2e -q
+
+      - name: Secret and attribution scan
+        run: python3 scripts/secret_scan.py
+
+      - name: Build
+        run: |
+          python -m pip install build twine
+          python -m build
+          twine check --strict dist/*
+
+      - name: Verify the wheel installs cleanly
+        run: |
+          set -euo pipefail
+          python -m venv /tmp/release-venv
+          /tmp/release-venv/bin/python -m pip install --quiet --upgrade pip
+          /tmp/release-venv/bin/python -m pip install --quiet dist/*.whl
+          /tmp/release-venv/bin/oci-capacity-provisioner version
+          /tmp/release-venv/bin/oci-capacity-provisioner --help > /dev/null
+
+      - name: Generate SHA-256 checksums
+        run: |
+          cd dist
+          sha256sum ./*.whl ./*.tar.gz | tee SHA256SUMS.txt
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-distributions
+          path: dist/
+          retention-days: 30
+
+  attach:
+    name: Attach distributions to the release
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v5
+        with:
+          name: release-distributions
+          path: dist
+
+      - name: Upload to the GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" dist/* --clobber
+          else
+            echo "::notice::Release $GITHUB_REF_NAME does not exist yet."
+            echo "::notice::Create it, then re-run this workflow to attach the artifacts."
+          fi

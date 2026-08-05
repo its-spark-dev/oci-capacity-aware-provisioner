@@ -1,0 +1,37 @@
+version: 2
+
+updates:
+  - package-ecosystem: pip
+    directory: "/"
+    schedule:
+      interval: weekly
+      day: monday
+      time: "06:00"
+    open-pull-requests-limit: 5
+    labels: ["dependencies", "python"]
+    commit-message:
+      prefix: "chore"
+      include: scope
+    groups:
+      # Lint and type tooling moves often and rarely in isolation; one PR for
+      # the set is easier to review than five.
+      dev-tooling:
+        patterns: ["ruff", "mypy", "pytest*", "build", "twine"]
+        update-types: ["minor", "patch"]
+    ignore:
+      # The OCI SDK publishes very frequently. Patch bumps are noise; minor and
+      # major releases are worth looking at.
+      - dependency-name: "oci"
+        update-types: ["version-update:semver-patch"]
+
+  - package-ecosystem: github-actions
+    directory: "/"
+    schedule:
+      interval: weekly
+      day: monday
+      time: "06:00"
+    open-pull-requests-limit: 5
+    labels: ["dependencies", "github-actions"]
+    commit-message:
+      prefix: "ci"
+      include: scope

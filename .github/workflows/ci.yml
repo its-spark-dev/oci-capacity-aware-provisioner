@@ -1,0 +1,185 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+# No OCI credentials exist in this repository and none are needed: every job
+# runs against the in-process fake gateway. Nothing here can touch a tenancy.
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  PYTHONUNBUFFERED: "1"
+  FORCE_COLOR: "1"
+
+jobs:
+  lint:
+    name: Lint and type-check
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: pyproject.toml
+
+      - name: Install
+        run: python -m pip install -e '.[dev]'
+
+      - name: ruff format --check
+        run: ruff format --check .
+
+      - name: ruff check
+        run: ruff check --output-format=github .
+
+      - name: mypy
+        run: mypy
+
+  test:
+    name: Tests (Python ${{ matrix.python-version }})
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.12", "3.13"]
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: ${{ matrix.python-version }}
+          cache: pip
+          cache-dependency-path: pyproject.toml
+
+      - name: Install
+        run: python -m pip install -e '.[dev]'
+
+      - name: Unit tests with coverage
+        run: pytest tests/unit --cov --cov-report=term-missing --cov-report=xml
+
+      - name: Simulated end-to-end tests
+        run: pytest tests/e2e -m e2e -v
+
+      - name: Confirm the integration suites did not run
+        # They require an explicit opt-in that CI never sets. This asserts the
+        # gate still works rather than trusting that it does.
+        run: |
+          set -euo pipefail
+          if [[ -n "${OCI_CAPACITY_RUN_INTEGRATION:-}" || -n "${OCI_CAPACITY_RUN_MUTATION:-}" ]]; then
+            echo "::error::Integration opt-in variables must never be set in CI."
+            exit 1
+          fi
+          collected=$(pytest tests/integration -m 'integration or mutation' -q 2>&1 | tail -1)
+          echo "$collected"
+          grep -qi 'skipped' <<< "$collected"
+
+      - name: Upload coverage
+        if: matrix.python-version == '3.12'
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage-xml
+          path: coverage.xml
+          retention-days: 7
+
+  macos-smoke:
+    name: macOS smoke test
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: pyproject.toml
+
+      - name: Install
+        run: python -m pip install -e '.[dev]'
+
+      - name: Unit tests
+        run: pytest tests/unit -q
+
+      - name: Simulated end-to-end tests
+        run: pytest tests/e2e -m e2e -q
+
+      - name: CLI responds
+        run: |
+          oci-capacity-provisioner version
+          oci-capacity-provisioner --help > /dev/null
+
+  build:
+    name: Build and verify the distribution
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: pyproject.toml
+
+      - name: Install build tooling
+        run: python -m pip install build twine
+
+      - name: Build wheel and sdist
+        run: python -m build
+
+      - name: Validate packaging metadata
+        run: twine check --strict dist/*
+
+      - name: Install the built wheel into a clean environment
+        run: |
+          set -euo pipefail
+          python -m venv /tmp/wheel-venv
+          /tmp/wheel-venv/bin/python -m pip install --upgrade pip
+          /tmp/wheel-venv/bin/python -m pip install dist/*.whl
+          echo "--- version ---"
+          /tmp/wheel-venv/bin/oci-capacity-provisioner version
+          echo "--- help ---"
+          /tmp/wheel-venv/bin/oci-capacity-provisioner --help > /dev/null
+          echo "--- doctor --offline (no credentials, no config) ---"
+          /tmp/wheel-venv/bin/oci-capacity-provisioner doctor --offline || true
+
+      - name: Confirm the version is a single source of truth
+        run: |
+          set -euo pipefail
+          metadata_version=$(python -c "
+          import tomllib, pathlib
+          print(tomllib.loads(pathlib.Path('pyproject.toml').read_text())['project']['version'])
+          ")
+          cli_version=$(/tmp/wheel-venv/bin/oci-capacity-provisioner version)
+          echo "pyproject: $metadata_version   CLI: $cli_version"
+          [[ "$metadata_version" == "$cli_version" ]]
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: distributions
+          path: dist/
+          retention-days: 7
+
+  scan:
+    name: Secret and attribution scan
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+
+      - name: Scan the working tree
+        run: python3 scripts/secret_scan.py
+
+      - name: Scan the commits in this pull request
+        if: github.event_name == 'pull_request'
+        run: |
+          python3 scripts/secret_scan.py \
+            "origin/${{ github.base_ref }}..${{ github.event.pull_request.head.sha }}"
