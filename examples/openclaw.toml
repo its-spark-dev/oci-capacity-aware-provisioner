@@ -1,0 +1,61 @@
+# Example: a small always-on Arm host.
+#
+# This is a worked example of provisioning a single Ampere A1 instance sized to
+# sit inside Oracle's Always Free allowance, suitable for a self-hosted service,
+# a build agent, or a personal server.
+#
+# Every OCID below is an obvious placeholder and does not exist. Replace them
+# with your own, or run `oci-capacity-provisioner init` to fill them in.
+#
+# SCOPE: this tool provisions the instance and stops there. It does not install
+# software, run cloud-init scripts, or configure anything inside the VM. Once
+# the instance is RUNNING, connect over SSH and take it from there.
+
+[oci]
+profile = "DEFAULT"
+region = "us-ashburn-1"
+compartment_id = "ocid1.compartment.oc1..aaaaaaaaREPLACE-WITH-YOUR-COMPARTMENT"
+subnet_id = "ocid1.subnet.oc1.iad.aaaaaaaaREPLACE-WITH-YOUR-PUBLIC-SUBNET"
+
+[image]
+# Resolved at launch time so this file works in any region that offers A1.
+image_id = ""
+operating_system = "Canonical Ubuntu"
+operating_system_version = "24.04"
+architecture = "aarch64"
+prefer_latest = true
+
+[instance]
+display_name = "openclaw-host"
+shape = "VM.Standard.A1.Flex"
+
+# The full Always Free Ampere A1 allowance in one instance.
+ocpus = 2
+memory_gb = 12
+
+# 50 GB leaves 150 GB of the 200 GB storage allowance for anything else.
+boot_volume_gb = 50
+
+assign_public_ip = true
+ssh_public_key_path = "~/.ssh/id_ed25519.pub"
+
+[retry]
+# Ampere A1 capacity in popular regions frees up unpredictably. A 10-minute
+# interval over two days is patient without being noisy.
+interval_seconds = 600
+max_runtime_hours = 48
+jitter_seconds = 60
+availability_domains = []
+
+[logging]
+level = "INFO"
+json_log_path = "./logs/openclaw.jsonl"
+
+[notification]
+# Set OCI_CAPACITY_WEBHOOK_URL to be told when it finally lands, so you do not
+# have to watch the terminal for two days.
+enabled = true
+timeout_seconds = 10
+notify_on_success = true
+notify_on_fatal = true
+notify_on_timeout = true
