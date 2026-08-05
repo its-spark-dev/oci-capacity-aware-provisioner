@@ -1,0 +1,111 @@
+# Example configuration for oci-capacity-provisioner.
+#
+# Copy this to config.toml and replace the placeholder OCIDs, or — better —
+# run `oci-capacity-provisioner init`, which discovers the real values from
+# your tenancy and writes the file for you.
+#
+# Precedence, highest first:
+#   1. CLI flags
+#   2. environment variables
+#   3. this file
+#   4. built-in defaults
+#
+# Every OCID below is a placeholder. None of them exist.
+
+[oci]
+# The profile name from ~/.oci/config.
+profile = "DEFAULT"
+
+# The region to provision in. Ampere A1 is not offered in every region.
+region = "us-ashburn-1"
+
+# The compartment the instance is created in. A tenancy OCID (the root
+# compartment) is also accepted.
+compartment_id = "ocid1.compartment.oc1..aaaaaaaaexamplecompartmentplaceholder"
+
+# The subnet the instance's primary VNIC attaches to. Must be in the same
+# region, and must permit public IPs if assign_public_ip is true.
+subnet_id = "ocid1.subnet.oc1.iad.aaaaaaaaexamplesubnetplaceholder"
+
+[image]
+# Leave image_id empty (recommended). The newest Canonical Ubuntu aarch64
+# platform image compatible with VM.Standard.A1.Flex is resolved at launch
+# time, which keeps this file portable across regions.
+#
+# Setting it pins a specific image. Image OCIDs are region-specific, so a
+# pinned value silently breaks if you change region.
+image_id = ""
+
+operating_system = "Canonical Ubuntu"
+operating_system_version = "24.04"
+
+# VM.Standard.A1.Flex is an Arm shape. Only aarch64 is accepted.
+architecture = "aarch64"
+
+# Prefer the most recently published matching image.
+prefer_latest = true
+
+[instance]
+# Instance display names are not unique in OCI. This tool treats the name as
+# the identity of your instance: before every launch request it checks whether
+# a non-terminated instance already has this name, and refuses to create a
+# second one.
+display_name = "oci-a1-instance"
+
+# The only permitted shape. There is no fallback to any other shape, ever.
+shape = "VM.Standard.A1.Flex"
+
+# Oracle's Always Free allowance for Ampere A1 is 2 OCPUs and 12 GB of memory
+# in total, across the whole tenancy. This tool refuses to send a request that
+# would exceed it.
+ocpus = 2
+memory_gb = 12
+
+# 50 GB is the Compute service minimum. The Always Free block storage
+# allowance is 200 GB in total, counting boot volumes and block volumes.
+boot_volume_gb = 50
+
+# Requires a public subnet. `doctor` fails if this is true and the subnet
+# prohibits public IPs.
+assign_public_ip = true
+
+# The OpenSSH *public* key injected into the instance. Never point this at a
+# private key; the tool will detect and refuse one.
+ssh_public_key_path = "~/.ssh/id_ed25519.pub"
+
+[retry]
+# Seconds to wait between rounds. The floor is 300 and is not configurable:
+# polling the Compute control plane faster does not make capacity appear
+# sooner, and it gets tenancies throttled.
+interval_seconds = 600
+
+# Stop after this many hours, whether or not an instance was created.
+max_runtime_hours = 48
+
+# Randomised extra delay added to each wait, so that many installations do not
+# synchronise onto the same minute.
+jitter_seconds = 30
+
+# Leave empty to discover the region's availability domains at runtime.
+# Setting it restricts the rotation to those domains, and they are validated
+# against the region before the run starts.
+availability_domains = []
+
+[logging]
+level = "INFO"
+
+# JSON Lines audit trail. Set to "" to disable it.
+json_log_path = "./logs/provisioner.jsonl"
+
+[notification]
+# Optional generic JSON webhook, fired only on terminal events: success, a
+# fatal error, or running out of time. Never once per capacity miss.
+#
+# The URL is read from the OCI_CAPACITY_WEBHOOK_URL environment variable and
+# is deliberately not a field here — webhook URLs usually embed a secret, and
+# config files end up pasted into bug reports.
+enabled = false
+timeout_seconds = 10
+notify_on_success = true
+notify_on_fatal = true
+notify_on_timeout = true

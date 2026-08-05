@@ -1,0 +1,49 @@
+name: Feature request
+description: Suggest a change or an addition.
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        ### Out of scope, permanently
+
+        Some requests will be declined regardless of how they are argued, because
+        accepting them would change what this project is:
+
+        - falling back to another shape, another architecture, or a paid shape
+        - any flag, environment variable, or config key that raises or disables
+          the Always Free ceilings
+        - a retry interval below 300 seconds, or concurrent launch requests
+        - installing or configuring software inside the provisioned instance
+
+        Everything else is open for discussion.
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: The problem
+      description: What are you trying to do that is hard or impossible today?
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposal
+    attributes:
+      label: What you would like to happen
+      description: Describe the behaviour you want, including the CLI surface if relevant.
+    validations:
+      required: true
+
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives you considered
+      description: Including doing it outside this tool.
+
+  - type: checkboxes
+    id: scope
+    attributes:
+      label: Scope
+      options:
+        - label: This request does not weaken any cost or safety guardrail.
+          required: true

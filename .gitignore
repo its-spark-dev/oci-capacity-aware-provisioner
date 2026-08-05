@@ -1,0 +1,84 @@
+# ---------------------------------------------------------------------------
+# Secrets and user-specific runtime data — never commit these.
+# ---------------------------------------------------------------------------
+config.toml
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+!**/testdata/**/*.pem
+id_rsa
+id_ed25519
+oci_api_key*
+logs/
+*.jsonl
+!tests/**/*.jsonl
+state/
+.oci/
+
+# ---------------------------------------------------------------------------
+# Python
+# ---------------------------------------------------------------------------
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+build/
+dist/
+sdist/
+wheels/
+*.egg-info/
+.installed.cfg
+*.egg
+MANIFEST
+
+# Virtual environments
+.venv/
+venv/
+ENV/
+env/
+.python-version
+
+# Testing / coverage
+.pytest_cache/
+.coverage
+.coverage.*
+coverage.xml
+htmlcov/
+.tox/
+.nox/
+.hypothesis/
+junit*.xml
+
+# Type checking / linting caches
+.mypy_cache/
+.dmypy.json
+dmypy.json
+.ruff_cache/
+.pytype/
+.pyre/
+
+# ---------------------------------------------------------------------------
+# Editors and OS
+# ---------------------------------------------------------------------------
+.idea/
+.vscode/
+*.swp
+*.swo
+*~
+.DS_Store
+Thumbs.db
+
+# ---------------------------------------------------------------------------
+# Assistant / agent tooling scratch files — must never enter the repository.
+# ---------------------------------------------------------------------------
+CLAUDE.md
+.claude/
+.cursor/
+.aider*
+.agent/
+scratchpad/
+*.transcript.json
+*.prompt.md

@@ -1,0 +1,102 @@
+name: Bug report
+description: Something behaved incorrectly.
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        ### Before you post
+
+        **Do not paste credentials.** That means the contents of `~/.oci/config`,
+        any `.pem` file, your API key fingerprint, or a webhook URL. If you have
+        already posted one, revoke the key in the OCI Console immediately — see
+        [SECURITY.md](../../blob/main/SECURITY.md).
+
+        OCIDs are identifiers rather than secrets, but they name your tenancy.
+        Mask them the way the tool does: `ocid1.subnet...xample`.
+
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: Output of `oci-capacity-provisioner version`
+      placeholder: "0.1.0"
+    validations:
+      required: true
+
+  - type: dropdown
+    id: platform
+    attributes:
+      label: Platform
+      options:
+        - Linux
+        - macOS (Intel)
+        - macOS (Apple silicon)
+        - Windows (WSL)
+        - Other
+    validations:
+      required: true
+
+  - type: input
+    id: python
+    attributes:
+      label: Python version
+      description: Output of `python3 --version`
+      placeholder: "3.12.7"
+    validations:
+      required: true
+
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened
+      description: What did you expect, and what happened instead?
+    validations:
+      required: true
+
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: How to reproduce
+      description: The exact command you ran, and the steps leading up to it.
+      placeholder: |
+        1. oci-capacity-provisioner doctor
+        2. oci-capacity-provisioner launch --once
+        3. ...
+    validations:
+      required: true
+
+  - type: textarea
+    id: doctor
+    attributes:
+      label: doctor output
+      description: |
+        Output of `oci-capacity-provisioner doctor`. It already masks OCIDs, but
+        please read it over before pasting.
+      render: text
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: Relevant log lines
+      description: |
+        From `logs/provisioner.jsonl`. Identifiers there are already masked.
+      render: json
+
+  - type: textarea
+    id: config
+    attributes:
+      label: Configuration
+      description: |
+        Your `config.toml` with every OCID masked. Do not include a webhook URL.
+      render: toml
+
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Confirmations
+      options:
+        - label: I have removed or masked every credential and OCID from this report.
+          required: true
+        - label: I am using a supported Python version (3.12 or newer).
+          required: true

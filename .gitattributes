@@ -1,0 +1,15 @@
+# Normalise line endings so the repository is byte-identical across platforms.
+* text=auto eol=lf
+
+*.py    text diff=python
+*.toml  text
+*.md    text
+*.yml   text
+*.yaml  text
+*.sh    text eol=lf
+Makefile text eol=lf
+
+*.png   binary
+*.jpg   binary
+*.gz    binary
+*.whl   binary

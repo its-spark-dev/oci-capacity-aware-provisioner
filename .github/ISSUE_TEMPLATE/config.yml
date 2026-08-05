@@ -1,0 +1,23 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Security vulnerability
+    url: https://github.com/its-spark-dev/oci-capacity-aware-provisioner/security/advisories/new
+    about: >-
+      Report privately through GitHub Security Advisories. Never open a public
+      issue for a vulnerability, and never paste a credential into one.
+
+  - name: "Out of host capacity — is this a bug?"
+    url: https://github.com/its-spark-dev/oci-capacity-aware-provisioner/blob/main/README.md#troubleshooting
+    about: >-
+      No. It is the condition this tool exists to handle. Let it keep running,
+      or see the troubleshooting section.
+
+  - name: Oracle Cloud Free Tier documentation
+    url: https://docs.oracle.com/en-us/iaas/Content/FreeTier/freetier_topic-Always_Free_Resources.htm
+    about: >-
+      Questions about what the Always Free tier includes, or whether something
+      will be billed, are Oracle's to answer.
+
+  - name: Questions and ideas
+    url: https://github.com/its-spark-dev/oci-capacity-aware-provisioner/discussions
+    about: Usage questions and open-ended discussion.
