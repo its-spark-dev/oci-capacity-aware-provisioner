@@ -402,6 +402,26 @@ def check_allowance(
         return results
 
     usage = snapshot.usage
+    if snapshot.complete:
+        results.append(
+            _ok(
+                "allowance.scope",
+                f"{len(snapshot.compartment_ids)} compartment(s) measured across the tenancy",
+            )
+        )
+    else:
+        results.append(
+            _warn(
+                "allowance.scope",
+                f"The tenancy-wide sweep was incomplete: {snapshot.incomplete_reason}.",
+                remedy=(
+                    "The Always Free allowance is tenancy-wide, so the totals below may "
+                    "undercount. Grant this user 'inspect compartments in tenancy' and "
+                    "read access to instance-family and volume-family, or check the "
+                    "unlisted compartments yourself before launching."
+                ),
+            )
+        )
     results.append(
         _ok(
             "allowance.a1_ocpus",

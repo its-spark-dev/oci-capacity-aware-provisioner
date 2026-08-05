@@ -531,3 +531,93 @@ def test_fake_capacity_error_classifies_as_capacity():
     from oci_capacity_provisioner.testing.fake_gateway import out_of_capacity_error
 
     assert classify_exception(out_of_capacity_error()).category is ErrorCategory.CAPACITY
+
+
+# ---------------------------------------------------------------------------
+# Audit regressions
+# ---------------------------------------------------------------------------
+
+
+def test_fatal_outcome_is_distinguishable_from_capacity_exhaustion(make_provisioner):
+    """They must not share an exit code.
+
+    The systemd unit in the docs sets `SuccessExitStatus=0 5 130`, so a fatal
+    error reported as exit 5 would be seen by the supervisor as success — a
+    permission or quota failure would be silently swallowed.
+    """
+    fatal = base_scenario(
+        attempts=[
+            ScenarioAttempt(
+                availability_domain=AD1,
+                result="error",
+                status=403,
+                code="NotAuthorized",
+                message="denied",
+            )
+        ]
+    )
+    provisioner, _ = make_provisioner(fatal)
+    outcome = provisioner.run()
+    assert not outcome.succeeded
+    assert outcome.fatal
+    assert outcome.error_category == "PERMISSION"
+
+    exhausted_provisioner, _ = make_provisioner(base_scenario())
+    exhausted = exhausted_provisioner.run(single_round=True)
+    assert not exhausted.succeeded
+    assert not exhausted.fatal
+
+
+def test_usage_is_measured_over_the_whole_region_not_the_configured_subset(
+    make_provisioner, config_document: dict
+):
+    """Restricting availability_domains must not hide storage in the others.
+
+    Boot volumes are listed per availability domain, so measuring only the
+    configured subset would undercount the 200 GB ceiling.
+    """
+    config_document["retry"]["availability_domains"] = [AD1]
+    config = build_config(config_document)
+    seen: list[list[str]] = []
+
+    scenario = base_scenario(attempts=[ScenarioAttempt(result="success")])
+    provisioner, gateway = make_provisioner(scenario, config=config)
+    original = gateway.list_volumes
+
+    def spy(compartment_id, availability_domains):
+        seen.append(list(availability_domains))
+        return original(compartment_id, availability_domains)
+
+    gateway.list_volumes = spy
+    preflight = provisioner.preflight()
+
+    assert preflight.availability_domains == [AD1], "launches must honour the subset"
+    assert seen, "volumes were never listed"
+    for domains in seen:
+        assert set(domains) == {AD1, AD2, AD3}, "usage must sweep every domain in the region"
+
+
+def test_repeated_token_rejection_cannot_loop_forever(make_provisioner):
+    """An unbounded rotate-and-retry would be exactly the hammering this avoids."""
+    scenario = base_scenario(
+        attempts=[
+            ScenarioAttempt(
+                availability_domain=ad,
+                result="error",
+                status=409,
+                code="InvalidatedRetryToken",
+                message="The provided retry token was used in an earlier request.",
+            )
+            for ad in (AD1, AD1, AD1, AD2, AD2, AD2, AD3, AD3, AD3)
+        ]
+    )
+    provisioner, gateway = make_provisioner(scenario)
+    outcome = provisioner.run(single_round=True)
+
+    assert not outcome.succeeded
+    per_domain: dict[str, int] = {}
+    for call in gateway.launch_calls:
+        per_domain[call.availability_domain] = per_domain.get(call.availability_domain, 0) + 1
+    assert per_domain, "no launches were attempted"
+    for domain, count in per_domain.items():
+        assert count <= 2, f"{domain} was retried {count} times after token rejection"

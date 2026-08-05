@@ -298,9 +298,19 @@ class FakeOciGateway:
             )
         ]
 
+    def _owns(self, compartment_id: str) -> bool:
+        """True when this compartment holds the scenario's resources.
+
+        The tenancy root sees them too, which is what lets a test exercise the
+        tenancy-wide sweep and its deduplication.
+        """
+        return compartment_id in {self.scenario.compartment_id, self.scenario.tenancy_id}
+
     def list_instances(
         self, compartment_id: str, *, display_name: str | None = None
     ) -> list[InstanceInfo]:
+        if not self._owns(compartment_id):
+            return []
         if display_name is None:
             return list(self._instances)
         return [inst for inst in self._instances if inst.display_name == display_name]
@@ -314,6 +324,8 @@ class FakeOciGateway:
     def list_volumes(
         self, compartment_id: str, availability_domains: list[str]
     ) -> list[VolumeUsage]:
+        if not self._owns(compartment_id):
+            return []
         return [
             VolumeUsage(
                 id=item["id"],

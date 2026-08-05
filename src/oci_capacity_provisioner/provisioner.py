@@ -21,11 +21,12 @@ import platform
 import signal
 import threading
 import types
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 
 from oci_capacity_provisioner.capacity import CapacitySurvey, order_domains, survey_capacity
-from oci_capacity_provisioner.constants import ExitCode
+from oci_capacity_provisioner.constants import MAX_TOKEN_ROTATIONS_PER_DOMAIN, ExitCode
 from oci_capacity_provisioner.errors import (
     ClassifiedError,
     ErrorCategory,
@@ -192,21 +193,30 @@ class Provisioner:
         self.shutdown.check()
         ssh_key = read_ssh_public_key(self.config.instance.ssh_public_key_file)
 
-        image = resolve_image(
-            self.gateway,
-            self.config.image,
-            compartment_id=self.config.oci.compartment_id,
-            shape=self.config.instance.shape,
+        image = self._guard(
+            "resolve the boot image",
+            lambda: resolve_image(
+                self.gateway,
+                self.config.image,
+                compartment_id=self.config.oci.compartment_id,
+                shape=self.config.instance.shape,
+            ),
         )
         self.reporter.detail(f"image: {image.display_name} ({mask_ocid(image.id)})")
 
-        domains = self._resolve_domains()
+        region_domains, domains = self._guard(
+            "resolve the availability domains", self._resolve_domains
+        )
         self.reporter.detail(f"availability domains: {', '.join(domains)}")
 
+        # Measure over EVERY availability domain in the region, not the subset
+        # the user wants to launch into. Boot volumes are listed per domain, so
+        # restricting `availability_domains` in config.toml would otherwise hide
+        # storage in the domains it excludes and undercount the 200 GB ceiling.
         snapshot = measure_usage(
             self.gateway,
             compartment_id=self.config.oci.compartment_id,
-            availability_domains=domains,
+            availability_domains=region_domains,
         )
         guardrail = evaluate_guardrails(
             requested_shape=self.config.instance.shape,
@@ -270,7 +280,38 @@ class Provisioner:
             state=state,
         )
 
-    def _resolve_domains(self) -> list[str]:
+    def _guard[T](self, what: str, step: Callable[[], T]) -> T:
+        """Run a pre-flight step, converting any stray failure into a PrecheckError.
+
+        Every step here already raises a well-explained ``PrecheckError`` for the
+        cases it anticipates. This is the backstop for the ones it does not: a
+        throttle, a dropped connection, an SDK exception nobody predicted. Those
+        must still stop the run with an accurate category and a remedy, rather
+        than reaching the CLI as an unclassified "Unexpected error" — pre-flight
+        is exactly where a user is trying to work out what is wrong.
+        """
+        try:
+            return step()
+        except (ProvisionerError, ShutdownRequested):
+            raise  # already explained; do not re-wrap
+        except Exception as exc:
+            classified = classify_exception(exc)
+            self.log.error("preflight.failed", step=what, **classified.as_log_fields())
+            raise PrecheckError(
+                f"Could not {what} "
+                f"({classified.category}"
+                f"{f' / {classified.code}' if classified.code else ''}).",
+                remedy=describe_category(classified.category),
+            ) from exc
+
+    def _resolve_domains(self) -> tuple[list[str], list[str]]:
+        """Return ``(every domain in the region, the domains to launch into)``.
+
+        The two differ when the user restricts ``availability_domains``, and
+        conflating them undercounts storage: boot volumes are listed per
+        availability domain, so usage must be measured across the whole region
+        even when launches deliberately target a subset of it.
+        """
         configured = self.config.retry.availability_domains
         discovered = [
             ad.name for ad in self.gateway.list_availability_domains(self.config.oci.compartment_id)
@@ -280,8 +321,9 @@ class Provisioner:
                 f"No availability domains were returned for region {self.gateway.region}.",
                 remedy="Confirm [oci].region names a region this tenancy is subscribed to.",
             )
+
         if not configured:
-            return discovered
+            return discovered, discovered
 
         unknown = [name for name in configured if name not in discovered]
         if unknown:
@@ -290,7 +332,7 @@ class Provisioner:
                 f"{', '.join(unknown)}",
                 remedy=f"Domains available here: {', '.join(discovered)}",
             )
-        return list(configured)
+        return discovered, list(configured)
 
     # ------------------------------------------------------------------
     # Launch loop
@@ -447,6 +489,7 @@ class Provisioner:
         """Try one availability domain. Returns an outcome only if the run ends."""
         state = preflight.state
         transient_attempt = 0
+        token_rotations = 0
 
         while True:
             self.shutdown.check()
@@ -518,11 +561,16 @@ class Provisioner:
                     availability_domain=domain,
                     **classified.as_log_fields(),
                 )
-                decision = self._handle_failure(preflight, classified, domain, transient_attempt)
+                decision = self._handle_failure(
+                    preflight, classified, domain, transient_attempt, token_rotations
+                )
                 if decision.outcome is not None:
                     return decision.outcome
                 if decision.retry_same_domain:
-                    transient_attempt += 1
+                    if decision.rotated_token:
+                        token_rotations += 1
+                    else:
+                        transient_attempt += 1
                     continue
                 return None
 
@@ -544,6 +592,7 @@ class Provisioner:
 
         outcome: LaunchOutcome | None = None
         retry_same_domain: bool = False
+        rotated_token: bool = False
 
     def _handle_failure(
         self,
@@ -551,6 +600,7 @@ class Provisioner:
         classified: ClassifiedError,
         domain: str,
         transient_attempt: int,
+        rotations: int = 0,
     ) -> _FailureDecision:
         state = preflight.state
 
@@ -564,13 +614,28 @@ class Provisioner:
             if reconciled is not None:
                 return self._FailureDecision(outcome=reconciled)
             if classified.needs_token_rotation:
+                # Bounded on purpose. Without a cap, a service that keeps
+                # rejecting tokens would spin this domain forever, sending an
+                # unbounded stream of LaunchInstance calls — the exact
+                # behaviour this project exists to avoid.
+                if rotations >= MAX_TOKEN_ROTATIONS_PER_DOMAIN:
+                    self.reporter.warn(
+                        f"    {domain}: the idempotency token was rejected "
+                        f"{rotations + 1} times; moving on."
+                    )
+                    self.log.warning(
+                        "idempotency.rotation_budget_exhausted",
+                        availability_domain=domain,
+                        rotations=rotations,
+                    )
+                    return self._FailureDecision()
                 state.rotate_token()
                 self.store.save(state)
                 self.reporter.warn(
                     "    Idempotency token was rejected; minting a new one and retrying."
                 )
                 self.log.info("idempotency.token_rotated", token_epoch=state.token_epoch)
-                return self._FailureDecision(retry_same_domain=True)
+                return self._FailureDecision(retry_same_domain=True, rotated_token=True)
 
         if classified.is_transient:
             if should_retry_transient(transient_attempt + 1):
@@ -730,6 +795,8 @@ class Provisioner:
             succeeded=False,
             reason=explanation,
             attempts=state.attempts,
+            fatal=True,
+            error_category=str(classified.category),
         )
 
     def _exhausted(

@@ -218,3 +218,138 @@ def test_lookup_uses_the_server_side_name_filter():
     )
     found = lookup_duplicates(gateway, compartment_id=EXAMPLE_COMPARTMENT, display_name="demo")
     assert [item.display_name for item in found] == ["demo"]
+
+
+# ---------------------------------------------------------------------------
+# Measurement scope: the allowance is tenancy-wide, not per-compartment
+# ---------------------------------------------------------------------------
+
+
+def scenario_with_instance_in(compartment_id: str, tenancy_id: str) -> Scenario:
+    return Scenario(
+        tenancy_id=tenancy_id,
+        compartment_id=compartment_id,
+        instances=[
+            {
+                "id": "ocid1.instance.oc1.iad.aaaaaaaaelsewhere",
+                "display_name": "somebody-elses-a1",
+                "lifecycle_state": "RUNNING",
+                "availability_domain": AD1,
+                "shape": A1_FLEX_SHAPE,
+                "ocpus": 2,
+                "memory_in_gbs": 12,
+            }
+        ],
+    )
+
+
+def test_usage_sweeps_every_visible_compartment():
+    """An A1 instance in another compartment still consumes the allowance.
+
+    Measuring only the configured compartment would report zero usage and let a
+    launch through that takes the tenancy over the Always Free ceiling.
+    """
+    tenancy = "ocid1.tenancy.oc1..aaaaaaaaexampletenancy"
+    other = "ocid1.compartment.oc1..aaaaaaaaexamplecompartment"
+    gateway = FakeOciGateway(scenario_with_instance_in(other, tenancy))
+
+    # Point the tool at a DIFFERENT compartment from the one holding the instance.
+    empty = "ocid1.compartment.oc1..aaaaaaaaexampleempty"
+    snapshot = measure_usage(gateway, compartment_id=empty, availability_domains=[AD1])
+
+    assert snapshot.measured
+    assert snapshot.complete
+    assert snapshot.usage.ocpus == 2, "usage from another compartment was not counted"
+    assert other in snapshot.compartment_ids
+
+
+def test_usage_is_deduplicated_across_compartments():
+    """The root and a child compartment can both return the same resource."""
+    tenancy = "ocid1.tenancy.oc1..aaaaaaaaexampletenancy"
+    gateway = FakeOciGateway(scenario_with_instance_in(EXAMPLE_COMPARTMENT, tenancy))
+    snapshot = measure_usage(
+        gateway, compartment_id=EXAMPLE_COMPARTMENT, availability_domains=[AD1]
+    )
+    # The fake reports the instance for both the root and the child.
+    assert snapshot.usage.instance_count == 1
+    assert snapshot.usage.ocpus == 2
+
+
+def test_scope_is_reported_incomplete_when_compartments_cannot_be_listed():
+    """A restricted user must be told the totals may undercount, not misled."""
+    gateway = FakeOciGateway(Scenario(compartment_id=EXAMPLE_COMPARTMENT))
+
+    def boom(_tenancy_id):
+        raise RuntimeError("NotAuthorizedOrNotFound")
+
+    gateway.list_compartments = boom  # type: ignore[method-assign]
+    snapshot = measure_usage(
+        gateway, compartment_id=EXAMPLE_COMPARTMENT, availability_domains=[AD1]
+    )
+    assert snapshot.measured, "a restricted user must still be able to run the tool"
+    assert not snapshot.complete
+    assert snapshot.incomplete_reason is not None
+    assert "not counted" in snapshot.incomplete_reason
+    assert snapshot.compartment_ids == [EXAMPLE_COMPARTMENT]
+
+
+def test_failure_in_the_configured_compartment_still_fails_closed():
+    """Degrading on other compartments must not weaken the primary guarantee."""
+    gateway = FakeOciGateway(Scenario(compartment_id=EXAMPLE_COMPARTMENT))
+    original = gateway.list_instances
+
+    def selective(compartment_id, *, display_name=None):
+        if compartment_id == EXAMPLE_COMPARTMENT:
+            raise RuntimeError("NotAuthorizedOrNotFound")
+        return original(compartment_id, display_name=display_name)
+
+    gateway.list_instances = selective  # type: ignore[method-assign]
+    snapshot = measure_usage(
+        gateway, compartment_id=EXAMPLE_COMPARTMENT, availability_domains=[AD1]
+    )
+    assert not snapshot.measured
+    assert snapshot.usage.unmeasured_reason is not None
+    assert "list instances" in snapshot.usage.unmeasured_reason
+
+
+def test_failure_in_another_compartment_degrades_rather_than_blocking():
+    gateway = FakeOciGateway(Scenario(compartment_id=EXAMPLE_COMPARTMENT))
+    original = gateway.list_instances
+
+    def selective(compartment_id, *, display_name=None):
+        if compartment_id != EXAMPLE_COMPARTMENT:
+            raise RuntimeError("NotAuthorizedOrNotFound")
+        return original(compartment_id, display_name=display_name)
+
+    gateway.list_instances = selective  # type: ignore[method-assign]
+    snapshot = measure_usage(
+        gateway, compartment_id=EXAMPLE_COMPARTMENT, availability_domains=[AD1]
+    )
+    assert snapshot.measured
+    assert not snapshot.complete
+    assert snapshot.incomplete_reason is not None
+    assert "instances in" in snapshot.incomplete_reason
+
+
+def test_duplicate_lookup_stays_scoped_to_the_configured_compartment():
+    """Duplicate detection is about this tool's own instance, created here."""
+    gateway = FakeOciGateway(
+        Scenario(
+            compartment_id=EXAMPLE_COMPARTMENT,
+            instances=[
+                {
+                    "id": "ocid1.instance.oc1.iad.aaaaaaaamine",
+                    "display_name": "demo",
+                    "lifecycle_state": "RUNNING",
+                    "availability_domain": AD1,
+                    "shape": A1_FLEX_SHAPE,
+                    "ocpus": 1,
+                    "memory_in_gbs": 6,
+                }
+            ],
+        )
+    )
+    assert lookup_duplicates(gateway, compartment_id=EXAMPLE_COMPARTMENT, display_name="demo")
+    assert not lookup_duplicates(
+        gateway, compartment_id="ocid1.compartment.oc1..aaaaaaaaexampleother", display_name="demo"
+    )
