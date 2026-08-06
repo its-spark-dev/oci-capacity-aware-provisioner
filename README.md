@@ -9,14 +9,6 @@ A safety-first, capacity-aware OCI compute provisioner that handles temporary
 host-capacity shortages with bounded retries, idempotency, cost guardrails, and
 duplicate-instance prevention.
 
-> **한국어 요약** — Oracle Cloud에서 Ampere A1 인스턴스를 만들려고 하면 자주
-> `Out of host capacity` 오류가 납니다. 이 도구는 그 상황을 **안전하게** 처리합니다.
-> 가용성 도메인(AD)을 한 번에 하나씩만 순회하고, 최소 5분(기본 10분) 간격으로만
-> 재시도하며, 성공하면 즉시 멈춥니다. 같은 이름의 인스턴스가 이미 있으면 새로
-> 만들지 않고, Always Free 한도를 넘길 요청은 API로 보내기 전에 차단합니다.
-> 다른 Shape로 자동 전환하는 기능은 **없습니다**.
-> 자세한 내용은 [Quick start](#quick-start)와 [Cost safety](#cost-safety)를 참고하세요.
-
 ---
 
 ## The problem
