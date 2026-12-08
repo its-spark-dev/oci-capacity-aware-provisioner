@@ -9,7 +9,7 @@ Two properties matter as much as the arithmetic:
 **Scope.** The Always Free allowance is *tenancy-wide*, so measuring a single
 compartment undercounts. An A1 instance in a compartment this tool was not
 pointed at still consumes the allowance. Measurement therefore sweeps every
-compartment the caller can see, and says so explicitly when that sweep cannot be
+enumerable compartment, and says so explicitly when that sweep cannot be
 proven complete.
 
 **Failing closed.** If the configured compartment cannot be measured — no
@@ -67,14 +67,12 @@ def resolve_measurement_scope(
 ) -> tuple[list[str], str | None]:
     """Return the compartments to measure, and why the list may be incomplete.
 
-    The allowance is tenancy-wide, so this asks for every compartment the caller
-    can see. When that enumeration is not permitted — common in a corporate
-    tenancy where a user is scoped to one compartment — it falls back to the
-    configured compartment and returns a reason, rather than pretending the
-    narrower number is the tenancy total.
+    The allowance is tenancy-wide, so this asks OCI to include compartments
+    without resource read access. If the enumeration fails, measure the
+    configured compartment and record the reason the scope is incomplete.
     """
     try:
-        compartments = gateway.list_compartments(gateway.tenancy_id)
+        compartments = gateway.list_compartments(gateway.tenancy_id, include_inaccessible=True)
     except Exception as exc:  # noqa: BLE001 - degrades to a narrower, declared scope
         return [configured_compartment_id], (
             f"compartments could not be enumerated ({_describe(exc)}), so only the "

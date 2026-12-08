@@ -66,7 +66,9 @@ class OciGateway(Protocol):
 
     def list_availability_domains(self, compartment_id: str) -> list[AvailabilityDomain]: ...
 
-    def list_compartments(self, tenancy_id: str) -> list[CompartmentInfo]: ...
+    def list_compartments(
+        self, tenancy_id: str, *, include_inaccessible: bool = False
+    ) -> list[CompartmentInfo]: ...
 
     def get_subnet(self, subnet_id: str) -> SubnetInfo: ...
 
@@ -239,13 +241,15 @@ class OciSdkGateway:
             for ad in response.data
         ]
 
-    def list_compartments(self, tenancy_id: str) -> list[CompartmentInfo]:
+    def list_compartments(
+        self, tenancy_id: str, *, include_inaccessible: bool = False
+    ) -> list[CompartmentInfo]:
         pagination = self._oci.pagination
         compartments = pagination.list_call_get_all_results(
             self._identity.list_compartments,
             tenancy_id,
             compartment_id_in_subtree=True,
-            access_level="ACCESSIBLE",
+            access_level="ANY" if include_inaccessible else "ACCESSIBLE",
             lifecycle_state="ACTIVE",
         ).data
         results = [
@@ -644,5 +648,5 @@ def build_gateway(
     except ImportError as exc:  # pragma: no cover - dependency is declared
         raise OciCallError(
             "The Oracle OCI Python SDK is not installed.",
-            remedy="Reinstall the tool: `pipx install oci-capacity-aware-provisioner`.",
+            remedy="Reinstall the tool from GitHub or from a GitHub release wheel.",
         ) from exc

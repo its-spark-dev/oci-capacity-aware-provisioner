@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from unittest.mock import Mock
+
 import pytest
 
 from oci_capacity_provisioner.capacity import order_domains, survey_capacity
@@ -275,14 +277,12 @@ def test_usage_is_deduplicated_across_compartments():
     assert snapshot.usage.ocpus == 2
 
 
-def test_scope_is_reported_incomplete_when_compartments_cannot_be_listed():
+def test_scope_is_reported_incomplete_when_compartments_cannot_be_listed(monkeypatch):
     """A restricted user must be told the totals may undercount, not misled."""
     gateway = FakeOciGateway(Scenario(compartment_id=EXAMPLE_COMPARTMENT))
 
-    def boom(_tenancy_id):
-        raise RuntimeError("NotAuthorizedOrNotFound")
-
-    gateway.list_compartments = boom  # type: ignore[method-assign]
+    list_compartments = Mock(side_effect=RuntimeError("NotAuthorizedOrNotFound"))
+    monkeypatch.setattr(gateway, "list_compartments", list_compartments)
     snapshot = measure_usage(
         gateway, compartment_id=EXAMPLE_COMPARTMENT, availability_domains=[AD1]
     )
@@ -291,6 +291,7 @@ def test_scope_is_reported_incomplete_when_compartments_cannot_be_listed():
     assert snapshot.incomplete_reason is not None
     assert "not counted" in snapshot.incomplete_reason
     assert snapshot.compartment_ids == [EXAMPLE_COMPARTMENT]
+    list_compartments.assert_called_once_with(gateway.tenancy_id, include_inaccessible=True)
 
 
 def test_failure_in_the_configured_compartment_still_fails_closed():

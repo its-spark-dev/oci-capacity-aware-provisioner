@@ -11,7 +11,13 @@ release and always gets its own entry naming the number.**
 
 ## [Unreleased]
 
-Nothing yet.
+### Fixed
+
+- Require the OCI tenancy's home region for launch and dry-run, including with
+  `--skip-doctor`. Always Free compute and boot volumes are scoped to that region.
+- Report incomplete compartment usage scans during launch, and scope the
+  doctor's duplicate check to the same compartment as the actual launch.
+- Clarify the Python, SSH key, and OCI IAM requirements for a first run.
 
 ## [0.1.0] - 2026-08-05
 

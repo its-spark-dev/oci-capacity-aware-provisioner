@@ -16,7 +16,7 @@ import sys
 from dataclasses import dataclass
 
 from oci_capacity_provisioner.constants import A1_FLEX_SHAPE, default_state_dir
-from oci_capacity_provisioner.errors import classify_exception, describe_category
+from oci_capacity_provisioner.errors import PrecheckError, classify_exception, describe_category
 from oci_capacity_provisioner.image_resolver import is_windows, looks_aarch64, resolve_image
 from oci_capacity_provisioner.locking import RunLock, lock_looks_stale
 from oci_capacity_provisioner.models import (
@@ -29,8 +29,8 @@ from oci_capacity_provisioner.oci_gateway import OciGateway
 from oci_capacity_provisioner.policies import DEFAULT_POLICY, evaluate_guardrails
 from oci_capacity_provisioner.redaction import mask_ocid
 from oci_capacity_provisioner.state import StateStore, request_fingerprint
-from oci_capacity_provisioner.usage import find_duplicates, measure_usage
-from oci_capacity_provisioner.validators import validate_static
+from oci_capacity_provisioner.usage import lookup_duplicates, measure_usage
+from oci_capacity_provisioner.validators import require_home_region, validate_static
 
 MINIMUM_PYTHON = (3, 12)
 
@@ -146,22 +146,11 @@ def check_identity(gateway: OciGateway, config: ProvisionerConfig) -> list[Check
     results.append(_ok("oci.region", gateway.region or "(unset)"))
 
     try:
-        home_region = gateway.get_home_region()
-    except Exception as exc:  # noqa: BLE001 - non-fatal diagnostic
-        detail, _ = _describe_failure(exc)
-        results.append(_warn("oci.home_region", f"Could not determine home region: {detail}"))
+        home_region = require_home_region(gateway)
+    except PrecheckError as exc:
+        results.append(_fail("oci.home_region", exc.message, exc.remedy))
     else:
-        if home_region and home_region != gateway.region:
-            results.append(
-                _ok(
-                    "oci.home_region",
-                    f"{home_region} (working region {gateway.region} is a subscribed region)",
-                )
-            )
-        elif home_region:
-            results.append(_ok("oci.home_region", f"{home_region} (also the working region)"))
-        else:
-            results.append(_warn("oci.home_region", "No home region reported."))
+        results.append(_ok("oci.home_region", f"{home_region} (also the working region)"))
 
     try:
         compartments = gateway.list_compartments(gateway.tenancy_id)
@@ -436,7 +425,20 @@ def check_allowance(
         )
     )
 
-    duplicates = find_duplicates(snapshot.instances, config.instance.display_name)
+    try:
+        duplicates = lookup_duplicates(
+            gateway,
+            compartment_id=config.oci.compartment_id,
+            display_name=config.instance.display_name,
+        )
+    except Exception as exc:  # noqa: BLE001 - an unavailable duplicate check blocks launch
+        detail, remedy = _describe_failure(exc)
+        results.append(
+            _fail(
+                "duplicate.instance", f"Could not check for an existing instance: {detail}", remedy
+            )
+        )
+        return results
     if duplicates:
         existing = duplicates[0]
         results.append(

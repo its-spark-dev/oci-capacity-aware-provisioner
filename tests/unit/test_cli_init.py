@@ -177,7 +177,7 @@ def test_init_survives_a_compartment_listing_failure(
 ):
     gateway = FakeOciGateway(Scenario(compartment_id=EXAMPLE_COMPARTMENT, subnet_id=EXAMPLE_SUBNET))
 
-    def boom(_tenancy_id):
+    def boom(_tenancy_id, *, include_inaccessible=False):
         raise RuntimeError("NotAuthorized")
 
     gateway.list_compartments = boom  # type: ignore[method-assign]
