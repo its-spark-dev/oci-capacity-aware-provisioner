@@ -90,7 +90,7 @@ interpreter, for example `--python python3.12`.
 uv tool install git+https://github.com/its-spark-dev/oci-capacity-aware-provisioner
 
 # From a release wheel
-pip install ./oci_capacity_aware_provisioner-0.1.0-py3-none-any.whl
+pip install ./oci_capacity_aware_provisioner-0.1.1-py3-none-any.whl
 
 # From a source checkout
 git clone https://github.com/its-spark-dev/oci-capacity-aware-provisioner
@@ -431,7 +431,7 @@ Config file search order: `--config` → `$OCI_CAPACITY_CONFIG` →
 - **Review your own tenancy limits and estimated cost** in the OCI Console
   before a long unattended run.
 
-What the tool enforces, as of 0.1.0:
+What the tool enforces:
 
 - `VM.Standard.A1.Flex` only. No fallback to any other shape, ever.
 - 2 A1 OCPUs and 12 GB of A1 memory in total across the tenancy — Oracle's
