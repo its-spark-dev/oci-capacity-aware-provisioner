@@ -11,6 +11,10 @@ release and always gets its own entry naming the number.**
 
 ## [Unreleased]
 
+Nothing yet.
+
+## [0.1.1] - 2026-12-08
+
 ### Fixed
 
 - Require the OCI tenancy's home region for launch and dry-run, including with
@@ -18,6 +22,10 @@ release and always gets its own entry naming the number.**
 - Report incomplete compartment usage scans during launch, and scope the
   doctor's duplicate check to the same compartment as the actual launch.
 - Clarify the Python, SSH key, and OCI IAM requirements for a first run.
+
+### Documentation
+
+- Add a repository preview banner to the top of the README.
 
 ## [0.1.0] - 2026-08-05
 
@@ -183,5 +191,6 @@ a regression test.
   [official documentation](https://docs.oracle.com/en-us/iaas/Content/FreeTier/freetier_topic-Always_Free_Resources.htm)
   and your own tenancy limits before an unattended run.
 
-[Unreleased]: https://github.com/its-spark-dev/oci-capacity-aware-provisioner/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/its-spark-dev/oci-capacity-aware-provisioner/compare/v0.1.1...HEAD
+[0.1.1]: https://github.com/its-spark-dev/oci-capacity-aware-provisioner/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/its-spark-dev/oci-capacity-aware-provisioner/releases/tag/v0.1.0
