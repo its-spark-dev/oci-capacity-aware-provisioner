@@ -35,7 +35,7 @@ provision resources outside the free allowance.
 | **Waits, deliberately** | 10 minutes between rounds by default, with jitter. The floor is 5 minutes and is not configurable. |
 | **Stops on success, immediately** | The first `RUNNING` instance ends the run. |
 | **Never creates a duplicate** | Checks for a live instance with the same display name before *every* launch request, and uses an OCI retry token so a timed-out request cannot land twice. |
-| **Refuses to overspend** | Totals the tenancy's existing Ampere usage and refuses to send a request that would exceed the Always Free allowance. |
+| **Checks the Always Free ceilings** | Totals measured A1 and volume usage and checks the projected request in the tenancy's home region. |
 | **Never falls back to a paid shape** | The shape allowlist has exactly one entry. |
 | **Explains itself** | `doctor` finds the private subnet, the x86 image, or the missing IAM policy in five seconds, instead of forty minutes into a retry loop. |
 | **Shuts down cleanly** | Ctrl-C saves state, releases the lock, and exits 130. |
@@ -45,6 +45,7 @@ provision resources outside the free allowance.
 | Guardrail | How it is enforced | Can a user turn it off? |
 |---|---|---|
 | Only `VM.Standard.A1.Flex` | One-element allowlist checked at config parse *and* before each launch | No |
+| Home region only | Verified against the tenancy's region subscriptions before launch | No |
 | Max 2 A1 OCPUs tenancy-wide | Measured against live OCI state before every run | No |
 | Max 12 GB A1 memory tenancy-wide | Same | No |
 | Max 200 GB block storage | Boot and block volumes totalled across all availability domains | No |
@@ -54,7 +55,7 @@ provision resources outside the free allowance.
 | One process per machine | OS file lock | No |
 | One request at a time | No concurrency anywhere in the engine | No |
 | Fail closed on unknown errors | Unrecognised errors are fatal by design | No |
-| Fail closed on unmeasurable usage | If usage cannot be totalled, no request is sent | No |
+| Fail closed on unmeasurable target usage | The target compartment and region's availability domains must be readable | No |
 
 There is no `--allow-paid`, no `--allow-over-free-tier`, and no environment
 variable that relaxes any of the above. Changing a ceiling requires editing
@@ -75,6 +76,9 @@ under WSL on a best-effort basis.
 ```bash
 pipx install git+https://github.com/its-spark-dev/oci-capacity-aware-provisioner
 ```
+
+If pipx defaults to an older Python, pass `--python` with a Python 3.12 or newer
+interpreter, for example `--python python3.12`.
 
 <details>
 <summary>Other installation methods</summary>
@@ -107,6 +111,10 @@ oci-capacity-provisioner version
 
 ## Quick start
 
+For a real launch, first [configure OCI API authentication](#oci-api-authentication)
+and select a subnet in your tenancy's home region. Have an SSH public key
+ready. If you need to create one, run `ssh-keygen -t ed25519`.
+
 ```bash
 oci-capacity-provisioner init              # 1. create config.toml interactively
 oci-capacity-provisioner doctor            # 2. check the environment
@@ -129,8 +137,8 @@ nothing created.
 
 ## OCI API authentication
 
-The tool uses OCI **API key** authentication and reads `~/.oci/config`. It never
-reads, copies, or logs your private key.
+The tool uses OCI **API key** authentication. The OCI SDK reads `~/.oci/config`
+and uses the configured private key locally to sign API requests.
 
 ### 1. Generate an API signing key
 
@@ -187,10 +195,13 @@ Oracle's full walkthrough:
 
 ### Required IAM permissions
 
-The user needs to inspect and create compute in the target compartment. A
-minimal policy:
+The API user needs tenancy and compartment discovery permissions as well as
+compute and networking permissions in the compartments that hold those
+resources. For a subnet and image in the target compartment, start with:
 
 ```
+Allow group <your-group> to inspect tenancies in tenancy
+Allow group <your-group> to inspect compartments in tenancy
 Allow group <your-group> to manage instance-family in compartment <your-compartment>
 Allow group <your-group> to use subnets in compartment <your-compartment>
 Allow group <your-group> to use vnics in compartment <your-compartment>
@@ -198,6 +209,10 @@ Allow group <your-group> to read virtual-network-family in compartment <your-com
 Allow group <your-group> to inspect volume-family in compartment <your-compartment>
 Allow group <your-group> to read instance-images in compartment <your-compartment>
 ```
+
+To measure the whole tenancy's usage, also grant `read instances in tenancy`
+and `inspect volume-family in tenancy` to the group. See Oracle's
+[IAM permissions reference](https://docs.oracle.com/en-us/iaas/Content/Identity/policyreference/corepolicyreference_topic-Permissions_Required_for_Each_API_Operation.htm).
 
 The optional Compute Capacity Report additionally needs
 `manage compute-capacity-reports`. Without it the tool warns once and carries on
@@ -322,7 +337,7 @@ See [`config.example.toml`](config.example.toml) for a fully annotated file, and
 | Key | Default | Meaning |
 |---|---|---|
 | `profile` | `"DEFAULT"` | Profile name in `~/.oci/config` |
-| `region` | — | Region identifier, e.g. `us-ashburn-1` |
+| `region` | — | Your tenancy's home region identifier |
 | `compartment_id` | — | Compartment (or tenancy) OCID |
 | `subnet_id` | — | Subnet OCID, in the same region |
 
@@ -424,11 +439,12 @@ What the tool enforces, as of 0.1.0:
 - No additional block volumes, no dedicated hosts, no capacity reservations, no
   preemptible instances.
 
-Before each run it lists every non-terminated A1 instance and every live volume
-across **every compartment your user can see**, totals them, adds the request,
-and compares against those ceilings. **If it cannot complete that measurement —
-a permission error, an empty availability domain list — it refuses to launch.**
-Not knowing is never treated as zero.
+Before each run it verifies the tenancy's home region, totals the live A1
+instances and volumes it can read there, and compares the projected usage with
+those ceilings. A failed measurement in the target compartment or a missing
+availability-domain list blocks launch. An incomplete sweep of other
+compartments emits a warning and uses the measured totals. Verify usage in the
+remaining compartments before launching.
 
 ### The ceilings are tenancy-wide totals, not per-instance
 
@@ -452,10 +468,6 @@ may be. So:
   To proceed, terminate the existing instance yourself, or lower `ocpus` and
   `memory_gb` so the total fits.
 
-- If your user cannot list every compartment in the tenancy, `doctor` reports
-  `allowance.scope: WARN` and says so. The totals may then undercount, because
-  an A1 instance in a compartment you cannot see still consumes the allowance.
-
 ### What this tool does not do
 
 - **It never terminates or deletes anything.** Existing instances, boot volumes,
@@ -465,9 +477,8 @@ may be. So:
   before a launch; nothing runs afterwards.
 - **A budget does not stop billing.** Set one in the OCI Console under
   *Governance & Administration → Budgets* — but understand that an OCI budget
-  **only sends an alert when a threshold is crossed. It does not block, cap, or
-  prevent charges.** Nothing in OCI does. A budget tells you a bill is coming;
-  it does not stop it.
+  **only sends an alert when a threshold is crossed.** OCI compartment quotas
+  can separately restrict resource creation.
 - **A successful capacity report is not a guarantee.** It does not reserve
   anything, and a launch immediately afterwards can still fail.
 

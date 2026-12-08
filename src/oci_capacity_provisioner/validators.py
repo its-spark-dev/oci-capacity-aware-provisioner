@@ -15,18 +15,21 @@ import base64
 import binascii
 import struct
 from pathlib import Path
-from typing import Final
+from typing import TYPE_CHECKING, Final
 
 from oci_capacity_provisioner.constants import (
     A1_FLEX_SHAPE,
     MIN_RETRY_INTERVAL_SECONDS,
 )
-from oci_capacity_provisioner.errors import ConfigError
+from oci_capacity_provisioner.errors import ConfigError, PrecheckError, classify_exception
 from oci_capacity_provisioner.models import (
     CheckResult,
     CheckStatus,
     ProvisionerConfig,
 )
+
+if TYPE_CHECKING:
+    from oci_capacity_provisioner.oci_gateway import OciGateway
 
 # OpenSSH public key types OCI accepts in instance metadata. Restricting the
 # list keeps a stray private key or an unrelated file from being injected.
@@ -53,6 +56,32 @@ _PRIVATE_KEY_MARKERS: Final[tuple[str, ...]] = (
 
 class SshKeyError(ConfigError):
     """The configured SSH public key is missing or not a usable public key."""
+
+
+def require_home_region(gateway: OciGateway) -> str:
+    """Confirm the working region is eligible for Always Free compute and storage."""
+    remedy = (
+        "Confirm the tenancy's home region in the OCI Console and use that region in "
+        "[oci].region. The API user needs permission to inspect tenancies."
+    )
+    try:
+        home_region = gateway.get_home_region()
+    except Exception as exc:
+        error = classify_exception(exc)
+        code = f" / {error.code}" if error.code else ""
+        raise PrecheckError(
+            f"Could not verify the tenancy's home region ({error.category}{code}).",
+            remedy=remedy,
+        ) from exc
+    if not home_region:
+        raise PrecheckError("OCI did not report a home region for the tenancy.", remedy=remedy)
+    if home_region != gateway.region:
+        raise PrecheckError(
+            f"Region {gateway.region} is outside the tenancy's home region ({home_region}). "
+            "Always Free compute and boot volumes require the home region.",
+            remedy=remedy,
+        )
+    return home_region
 
 
 def read_ssh_public_key(path: Path) -> str:

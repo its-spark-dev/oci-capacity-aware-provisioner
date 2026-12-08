@@ -198,6 +198,35 @@ def test_existing_same_named_instance_warns_rather_than_fails(config):
     assert report.ok
 
 
+def test_same_name_in_another_compartment_still_counts_toward_allowance(config, monkeypatch):
+    gateway = FakeOciGateway(
+        scenario_with(
+            instances=[
+                {
+                    "id": "ocid1.instance.oc1.iad.aaaaaaaamine",
+                    "display_name": config.instance.display_name,
+                    "lifecycle_state": "RUNNING",
+                    "availability_domain": AD1,
+                    "shape": "VM.Standard.A1.Flex",
+                    "ocpus": 2,
+                    "memory_in_gbs": 12,
+                }
+            ]
+        )
+    )
+    list_instances = gateway.list_instances
+
+    def list_only_in_root(compartment_id, *, display_name=None):
+        if compartment_id == gateway.tenancy_id:
+            return list_instances(compartment_id, display_name=display_name)
+        return []
+
+    monkeypatch.setattr(gateway, "list_instances", list_only_in_root)
+    report = run_doctor(config, gateway)
+    assert result_for(report, "duplicate.instance").status is CheckStatus.PASS
+    assert result_for(report, "allowance.projection").status is CheckStatus.FAIL
+
+
 # ---------------------------------------------------------------------------
 # Local runtime state
 # ---------------------------------------------------------------------------

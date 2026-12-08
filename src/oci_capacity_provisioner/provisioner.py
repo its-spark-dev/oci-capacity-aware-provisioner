@@ -71,7 +71,7 @@ from oci_capacity_provisioner.state import (
 )
 from oci_capacity_provisioner.ui import NullReporter, Reporter, format_duration
 from oci_capacity_provisioner.usage import lookup_duplicates, measure_usage
-from oci_capacity_provisioner.validators import read_ssh_public_key
+from oci_capacity_provisioner.validators import read_ssh_public_key, require_home_region
 
 
 class ShutdownRequested(ProvisionerError):
@@ -192,6 +192,7 @@ class Provisioner:
         """
         self.shutdown.check()
         ssh_key = read_ssh_public_key(self.config.instance.ssh_public_key_file)
+        require_home_region(self.gateway)
 
         image = self._guard(
             "resolve the boot image",
@@ -218,6 +219,10 @@ class Provisioner:
             compartment_id=self.config.oci.compartment_id,
             availability_domains=region_domains,
         )
+        if snapshot.measured and not snapshot.complete:
+            self.reporter.warn(
+                f"allowance.scope: Usage may be higher than measured. {snapshot.incomplete_reason}."
+            )
         guardrail = evaluate_guardrails(
             requested_shape=self.config.instance.shape,
             requested_ocpus=self.config.instance.ocpus,

@@ -219,7 +219,9 @@ class FakeOciGateway:
             for index, name in enumerate(self.scenario.availability_domains)
         ]
 
-    def list_compartments(self, tenancy_id: str) -> list[CompartmentInfo]:
+    def list_compartments(
+        self, tenancy_id: str, *, include_inaccessible: bool = False
+    ) -> list[CompartmentInfo]:
         return [
             CompartmentInfo(id=tenancy_id, name="example-tenancy (root)", lifecycle_state="ACTIVE"),
             CompartmentInfo(

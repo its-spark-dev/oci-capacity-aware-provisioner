@@ -108,6 +108,22 @@ def log_events(workspace: dict) -> list[dict]:
     return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line]
 
 
+@pytest.mark.parametrize("home_region", ["us-phoenix-1", ""])
+def test_launch_requires_verified_home_region(workspace: dict, home_region: str):
+    scenario = scenario_state(workspace)
+    scenario["home_region"] = home_region
+    workspace["scenario"].write_text(json.dumps(scenario), encoding="utf-8")
+
+    doctor = run(workspace, "doctor")
+    assert doctor.returncode == ExitCode.PRECHECK_FAILED, doctor.stdout + doctor.stderr
+    assert "oci.home_region" in doctor.stdout
+    launch = run(workspace, "launch", "--once", "--skip-doctor")
+    assert launch.returncode == ExitCode.PRECHECK_FAILED, launch.stdout + launch.stderr
+    assert "home region" in launch.stdout + launch.stderr
+    assert all(event["event"] != "launch.attempt" for event in log_events(workspace))
+    assert scenario_state(workspace)["instances"] == []
+
+
 # ---------------------------------------------------------------------------
 # The full documented flow
 # ---------------------------------------------------------------------------

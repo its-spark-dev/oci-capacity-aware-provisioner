@@ -650,7 +650,9 @@ def _run_preflight_diagnosis(
         )
         raise typer.Exit(code=int(ExitCode.PRECHECK_FAILED))
     for warning in report.warnings:
-        console.print(f"[warn]![/warn] {warning.name}: {warning.detail}")
+        if warning.name != "allowance.scope":
+            # The launch preflight reports scope from its own, newer measurement.
+            console.print(f"[warn]![/warn] {warning.name}: {warning.detail}")
 
 
 def _dry_run(config: ProvisionerConfig, gateway: OciGateway) -> None:
