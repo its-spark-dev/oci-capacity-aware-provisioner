@@ -1,3 +1,5 @@
+![OCI Capacity-Aware Provisioner routes through three availability domains to provision Ampere A1 compute](docs/social-preview.jpg)
+
 # OCI Capacity-Aware Provisioner
 
 [![CI](https://github.com/its-spark-dev/oci-capacity-aware-provisioner/actions/workflows/ci.yml/badge.svg)](https://github.com/its-spark-dev/oci-capacity-aware-provisioner/actions/workflows/ci.yml)
