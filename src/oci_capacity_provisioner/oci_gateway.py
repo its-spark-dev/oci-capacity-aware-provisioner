@@ -13,6 +13,7 @@ the handful of questions this tool actually asks, already normalised.
 
 from __future__ import annotations
 
+import configparser
 from typing import TYPE_CHECKING, Any, Protocol, runtime_checkable
 
 from oci_capacity_provisioner.constants import (
@@ -178,6 +179,19 @@ class OciSdkGateway:
                 f"Profile {profile!r} was not found in {location}.",
                 remedy="Check the [PROFILE] headings in your OCI config file.",
             ) from exc
+        except oci.exceptions.InvalidKeyFilePath as exc:
+            raise ConfigError(
+                f"OCI API key_file in profile {profile!r} does not exist.",
+                remedy=(
+                    f"Check the key_file path in {location} and confirm the private key "
+                    "file exists with chmod 600."
+                ),
+            ) from exc
+        except (configparser.Error, OSError, ValueError) as exc:
+            raise ConfigError(
+                f"Could not read OCI config file {location} ({exc}).",
+                remedy="Confirm ~/.oci/config is readable and formatted as valid INI sections.",
+            ) from exc
 
         if region:
             self._config["region"] = region
@@ -185,7 +199,12 @@ class OciSdkGateway:
         try:
             oci.config.validate_config(self._config)
         except oci.exceptions.InvalidConfig as exc:
-            details = ", ".join(f"{key}: {value}" for key, value in dict(exc.args[0]).items())
+            first_arg = exc.args[0] if exc.args else None
+            details = (
+                ", ".join(f"{key}: {value}" for key, value in first_arg.items())
+                if isinstance(first_arg, dict)
+                else str(exc)
+            )
             raise ConfigError(
                 f"OCI profile {profile!r} is incomplete or malformed ({details}).",
                 remedy="Each profile needs user, fingerprint, key_file, tenancy, and region.",
@@ -206,10 +225,37 @@ class OciSdkGateway:
         # and it would defeat the availability-domain rotation as well.
         self._launch_retry_strategy = oci.retry.NoneRetryStrategy()
         common = {"retry_strategy": self._retry_strategy}
-        self._identity = oci.identity.IdentityClient(self._config, **common)
-        self._compute = oci.core.ComputeClient(self._config, **common)
-        self._network = oci.core.VirtualNetworkClient(self._config, **common)
-        self._blockstorage = oci.core.BlockstorageClient(self._config, **common)
+        try:
+            self._identity = oci.identity.IdentityClient(self._config, **common)
+            self._compute = oci.core.ComputeClient(self._config, **common)
+            self._network = oci.core.VirtualNetworkClient(self._config, **common)
+            self._blockstorage = oci.core.BlockstorageClient(self._config, **common)
+        except oci.exceptions.MissingPrivateKeyPassphrase as exc:
+            raise ConfigError(
+                f"The OCI API private key for profile {profile!r} requires a passphrase.",
+                remedy=f"Add pass_phrase to [{profile}] in {location}, or use an unencrypted key.",
+            ) from exc
+        except oci.exceptions.InvalidPrivateKey as exc:
+            raise ConfigError(
+                f"The OCI API private key for profile {profile!r} could not be loaded.",
+                remedy=(
+                    f"Check key_file (and pass_phrase, if encrypted) in {location}. "
+                    "It must point to a valid PEM private key."
+                ),
+            ) from exc
+        except (oci.exceptions.InvalidKeyFilePath, FileNotFoundError) as exc:
+            raise ConfigError(
+                f"The OCI API private key file for profile {profile!r} was not found.",
+                remedy=f"Check key_file in {location} and confirm the private key file exists.",
+            ) from exc
+        except (oci.exceptions.InvalidConfig, OSError, ValueError) as exc:
+            raise ConfigError(
+                f"Could not initialise OCI SDK clients for profile {profile!r}: {exc}",
+                remedy=(
+                    f"Verify region, key_file, and credentials in {location} "
+                    "and check that the key file is readable."
+                ),
+            ) from exc
 
     # -- basic properties -------------------------------------------------
 

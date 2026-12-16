@@ -15,6 +15,8 @@ release and always gets its own entry naming the number.**
 
 - Retry after a timed-out `LaunchInstance` or duplicate-check call once
   reconciliation confirms no instance was created, instead of stopping as fatal.
+- Translate local OCI SDK key-file, passphrase, and config parse errors into
+  `ConfigError` with a remedy instead of raising an unhandled traceback.
 
 ## [0.1.1] - 2026-12-08
 
