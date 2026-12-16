@@ -362,3 +362,41 @@ def test_unlistable_gateways_are_reported_as_unconfirmed_not_absent(config):
     check = result_for(report, "network.internet_route")
     assert check.status is CheckStatus.WARN
     assert report.ok, "an unconfirmable route must not block the launch"
+
+
+def test_doctor_skips_resource_checks_when_required_ocids_are_unset(ssh_key_path):
+    """Running `doctor` before `init` must skip missing-OCID lookups cleanly."""
+    empty_config = build_config(
+        {
+            "oci": {"region": "us-ashburn-1", "compartment_id": "", "subnet_id": ""},
+            "instance": {"ssh_public_key_path": str(ssh_key_path)},
+        }
+    )
+    gateway = FakeOciGateway(scenario_with())
+    called: list[str] = []
+
+    def fail_if_called(name: str):
+        def _boom(*_args, **_kwargs):
+            called.append(name)
+            raise AssertionError(f"{name} should not be called with an empty OCID")
+
+        return _boom
+
+    gateway.list_availability_domains = fail_if_called("list_availability_domains")  # type: ignore[method-assign]
+    gateway.get_subnet = fail_if_called("get_subnet")  # type: ignore[method-assign]
+    gateway.list_images = fail_if_called("list_images")  # type: ignore[method-assign]
+    gateway.list_instances = fail_if_called("list_instances")  # type: ignore[method-assign]
+
+    report = run_doctor(empty_config, gateway)
+    assert not called
+    assert result_for(report, "oci.compartment_id").status is CheckStatus.FAIL
+    assert result_for(report, "oci.subnet_id").status is CheckStatus.FAIL
+    for skipped in (
+        "oci.compartment",
+        "oci.availability_domains",
+        "network.subnet",
+        "compute.shape",
+        "image.resolution",
+        "allowance.measurement",
+    ):
+        assert result_for(report, skipped).status is CheckStatus.SKIP

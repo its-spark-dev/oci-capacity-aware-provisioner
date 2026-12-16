@@ -27,6 +27,9 @@ release and always gets its own entry naming the number.**
   different region than the profile default.
 - Update the Linux `systemd` example in `docs/background-running.md` to create
   and safely reference the default state directory under `ReadWritePaths`.
+- Skip dependent OCI resource lookups in `doctor` when `compartment_id` or
+  `subnet_id` is unset (such as before `init`), and clarify VCN/subnet creation
+  and demo checkout prerequisites in `README.md`.
 
 ## [0.1.1] - 2026-12-08
 

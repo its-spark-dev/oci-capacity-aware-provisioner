@@ -114,8 +114,11 @@ oci-capacity-provisioner version
 ## Quick start
 
 For a real launch, first [configure OCI API authentication](#oci-api-authentication)
-and select a subnet in your tenancy's home region. Have an SSH public key
-ready. If you need to create one, run `ssh-keygen -t ed25519`.
+and select a subnet in your tenancy's home region. If your tenancy does not have
+a VCN or public subnet yet, create one in the OCI Console under
+**Networking → Virtual Cloud Networks → Start VCN Wizard → Create VCN with
+Internet Connectivity** before running `init`. Have an SSH public key ready; if
+you need to create one, run `ssh-keygen -t ed25519`.
 
 ```bash
 oci-capacity-provisioner init              # 1. create config.toml interactively
@@ -125,9 +128,11 @@ oci-capacity-provisioner launch            # 4. provision, retrying patiently
 oci-capacity-provisioner status            # 5. see what exists
 ```
 
-Try it without an Oracle Cloud account first:
+Try it without an Oracle Cloud account first (from a cloned repository):
 
 ```bash
+git clone https://github.com/its-spark-dev/oci-capacity-aware-provisioner
+cd oci-capacity-aware-provisioner
 make install && make demo
 ```
 

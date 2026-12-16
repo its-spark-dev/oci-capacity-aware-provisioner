@@ -152,6 +152,10 @@ def check_identity(gateway: OciGateway, config: ProvisionerConfig) -> list[Check
     else:
         results.append(_ok("oci.home_region", f"{home_region} (also the working region)"))
 
+    if not config.oci.compartment_id:
+        results.append(_skip("oci.compartment", "[oci].compartment_id is not set"))
+        return results
+
     try:
         compartments = gateway.list_compartments(gateway.tenancy_id)
     except Exception as exc:  # noqa: BLE001 - reported as a check failure
@@ -181,6 +185,8 @@ def _resolve_availability_domains(
     gateway: OciGateway, config: ProvisionerConfig
 ) -> tuple[list[CheckResult], list[str], list[str]]:
     """Return ``(results, all region domains, target launch domains)``."""
+    if not config.oci.compartment_id:
+        return [_skip("oci.availability_domains", "[oci].compartment_id is not set")], [], []
     results: list[CheckResult] = []
     try:
         discovered = gateway.list_availability_domains(config.oci.compartment_id)
@@ -239,6 +245,8 @@ def check_availability_domains(
 
 def check_network(gateway: OciGateway, config: ProvisionerConfig) -> list[CheckResult]:
     """Subnet existence, VCN linkage, and public-IP reachability."""
+    if not config.oci.subnet_id:
+        return [_skip("network.subnet", "[oci].subnet_id is not set")]
     results: list[CheckResult] = []
     try:
         subnet = gateway.get_subnet(config.oci.subnet_id)
@@ -344,6 +352,8 @@ def check_image(
     gateway: OciGateway, config: ProvisionerConfig
 ) -> tuple[list[CheckResult], ResolvedImage | None]:
     """Resolve (or verify) the boot image and sanity-check its architecture."""
+    if not config.image.image_id and not config.oci.compartment_id:
+        return [_skip("image.resolution", "[oci].compartment_id is not set")], None
     try:
         image = resolve_image(
             gateway,
@@ -379,6 +389,10 @@ def check_allowance(
     gateway: OciGateway, config: ProvisionerConfig, domains: list[str]
 ) -> list[CheckResult]:
     """Measure current usage and project the requested instance against the policy."""
+    if not config.oci.compartment_id:
+        return [_skip("allowance.measurement", "[oci].compartment_id is not set")]
+    if not domains:
+        return [_skip("allowance.measurement", "no availability domains resolved")]
     snapshot = measure_usage(
         gateway, compartment_id=config.oci.compartment_id, availability_domains=domains
     )
