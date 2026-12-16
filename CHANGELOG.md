@@ -11,6 +11,10 @@ release and always gets its own entry naming the number.**
 
 ## [Unreleased]
 
+Nothing yet.
+
+## [0.1.2] - 2026-12-16
+
 ### Fixed
 
 - Retry after a timed-out `LaunchInstance` or duplicate-check call once
@@ -209,6 +213,7 @@ a regression test.
   [official documentation](https://docs.oracle.com/en-us/iaas/Content/FreeTier/freetier_topic-Always_Free_Resources.htm)
   and your own tenancy limits before an unattended run.
 
-[Unreleased]: https://github.com/its-spark-dev/oci-capacity-aware-provisioner/compare/v0.1.1...HEAD
+[Unreleased]: https://github.com/its-spark-dev/oci-capacity-aware-provisioner/compare/v0.1.2...HEAD
+[0.1.2]: https://github.com/its-spark-dev/oci-capacity-aware-provisioner/compare/v0.1.1...v0.1.2
 [0.1.1]: https://github.com/its-spark-dev/oci-capacity-aware-provisioner/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/its-spark-dev/oci-capacity-aware-provisioner/releases/tag/v0.1.0

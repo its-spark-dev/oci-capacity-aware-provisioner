@@ -90,7 +90,7 @@ interpreter, for example `--python python3.12`.
 uv tool install git+https://github.com/its-spark-dev/oci-capacity-aware-provisioner
 
 # From a release wheel
-pip install ./oci_capacity_aware_provisioner-0.1.1-py3-none-any.whl
+pip install ./oci_capacity_aware_provisioner-0.1.2-py3-none-any.whl
 
 # From a source checkout
 git clone https://github.com/its-spark-dev/oci-capacity-aware-provisioner
