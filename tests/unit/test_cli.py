@@ -253,6 +253,25 @@ def test_status_reports_a_running_instance(config_file: Path, scenario_file: Pat
     assert "RUNNING" in result.output
     assert "VM.Standard.A1.Flex" in result.output
     assert "203.0.113.42" in result.output
+    assert "Local run record (not authoritative)" in result.output
+    assert "attempts: 3" in result.output
+
+
+def test_status_reports_local_record_even_when_no_live_instance(
+    config_file: Path, scenario_file: Path
+):
+    scenario = json.loads(scenario_file.read_text())
+    scenario["attempts"] = []
+    scenario_file.write_text(json.dumps(scenario), encoding="utf-8")
+
+    assert invoke("launch", "--config", str(config_file), "--once").exit_code == int(
+        ExitCode.CAPACITY_EXHAUSTED
+    )
+    result = invoke("status", "--config", str(config_file))
+    assert result.exit_code == 0
+    assert "No live instance" in result.output
+    assert "Local run record (not authoritative)" in result.output
+    assert "capacity_exhausted" in result.output
 
 
 def test_status_masks_the_instance_ocid(config_file: Path, scenario_file: Path):

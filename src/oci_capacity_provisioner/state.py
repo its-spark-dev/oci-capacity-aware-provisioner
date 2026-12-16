@@ -230,6 +230,43 @@ class StateStore:
     def clear(self, fingerprint: str) -> None:
         self.path_for(fingerprint).unlink(missing_ok=True)
 
+    def find_latest(
+        self,
+        *,
+        display_name: str,
+        region: str,
+        compartment_id: str,
+    ) -> RunState | None:
+        """Return the most recent local record matching the instance identity.
+
+        Used by ``status`` when ``image.image_id`` is unset (the recommended
+        setup), so the resolved image OCID is not stored in ``config.toml``.
+        """
+        runs_dir = self.directory / "runs"
+        if not runs_dir.is_dir():
+            return None
+        matches: list[RunState] = []
+        for path in runs_dir.glob("*.json"):
+            try:
+                payload = json.loads(path.read_text(encoding="utf-8"))
+            except (OSError, json.JSONDecodeError):
+                continue
+            if not isinstance(payload, dict):
+                continue
+            state = RunState.from_dict(payload)
+            if not state.fingerprint:
+                continue
+            if (
+                state.display_name == display_name
+                and (not region or state.region == region)
+                and state.compartment_id == compartment_id
+                and (state.attempts > 0 or state.instance_id)
+            ):
+                matches.append(state)
+        if not matches:
+            return None
+        return max(matches, key=lambda item: item.updated_at or item.started_at or "")
+
 
 def initialise_state(
     store: StateStore,

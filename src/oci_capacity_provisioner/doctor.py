@@ -152,6 +152,10 @@ def check_identity(gateway: OciGateway, config: ProvisionerConfig) -> list[Check
     else:
         results.append(_ok("oci.home_region", f"{home_region} (also the working region)"))
 
+    if not config.oci.compartment_id:
+        results.append(_skip("oci.compartment", "[oci].compartment_id is not set"))
+        return results
+
     try:
         compartments = gateway.list_compartments(gateway.tenancy_id)
     except Exception as exc:  # noqa: BLE001 - reported as a check failure
@@ -177,10 +181,12 @@ def check_identity(gateway: OciGateway, config: ProvisionerConfig) -> list[Check
     return results
 
 
-def check_availability_domains(
+def _resolve_availability_domains(
     gateway: OciGateway, config: ProvisionerConfig
-) -> tuple[list[CheckResult], list[str]]:
-    """Resolve and validate the availability domains to rotate through."""
+) -> tuple[list[CheckResult], list[str], list[str]]:
+    """Return ``(results, all region domains, target launch domains)``."""
+    if not config.oci.compartment_id:
+        return [_skip("oci.availability_domains", "[oci].compartment_id is not set")], [], []
     results: list[CheckResult] = []
     try:
         discovered = gateway.list_availability_domains(config.oci.compartment_id)
@@ -189,7 +195,7 @@ def check_availability_domains(
         results.append(
             _fail("oci.availability_domains", f"Could not list domains: {detail}", remedy)
         )
-        return results, []
+        return results, [], []
 
     names = [ad.name for ad in discovered]
     if not names:
@@ -200,14 +206,14 @@ def check_availability_domains(
                 remedy="Check that [oci].region names a region your tenancy is subscribed to.",
             )
         )
-        return results, []
+        return results, [], []
 
     configured = config.retry.availability_domains
     if not configured:
         results.append(
             _ok("oci.availability_domains", f"{len(names)} discovered: {', '.join(names)}")
         )
-        return results, names
+        return results, names, names
 
     unknown = [name for name in configured if name not in names]
     if unknown:
@@ -221,16 +227,26 @@ def check_availability_domains(
                 ),
             )
         )
-        return results, []
+        return results, names, []
 
     results.append(
         _ok("oci.availability_domains", f"{len(configured)} configured: {', '.join(configured)}")
     )
-    return results, list(configured)
+    return results, names, list(configured)
+
+
+def check_availability_domains(
+    gateway: OciGateway, config: ProvisionerConfig
+) -> tuple[list[CheckResult], list[str]]:
+    """Resolve and validate the availability domains to rotate through."""
+    results, _region_domains, target_domains = _resolve_availability_domains(gateway, config)
+    return results, target_domains
 
 
 def check_network(gateway: OciGateway, config: ProvisionerConfig) -> list[CheckResult]:
     """Subnet existence, VCN linkage, and public-IP reachability."""
+    if not config.oci.subnet_id:
+        return [_skip("network.subnet", "[oci].subnet_id is not set")]
     results: list[CheckResult] = []
     try:
         subnet = gateway.get_subnet(config.oci.subnet_id)
@@ -336,6 +352,8 @@ def check_image(
     gateway: OciGateway, config: ProvisionerConfig
 ) -> tuple[list[CheckResult], ResolvedImage | None]:
     """Resolve (or verify) the boot image and sanity-check its architecture."""
+    if not config.image.image_id and not config.oci.compartment_id:
+        return [_skip("image.resolution", "[oci].compartment_id is not set")], None
     try:
         image = resolve_image(
             gateway,
@@ -371,6 +389,10 @@ def check_allowance(
     gateway: OciGateway, config: ProvisionerConfig, domains: list[str]
 ) -> list[CheckResult]:
     """Measure current usage and project the requested instance against the policy."""
+    if not config.oci.compartment_id:
+        return [_skip("allowance.measurement", "[oci].compartment_id is not set")]
+    if not domains:
+        return [_skip("allowance.measurement", "no availability domains resolved")]
     snapshot = measure_usage(
         gateway, compartment_id=config.oci.compartment_id, availability_domains=domains
     )
@@ -579,7 +601,7 @@ def run_doctor(config: ProvisionerConfig, gateway: OciGateway | None) -> DoctorR
         report.add(_skip("oci.online", "remaining online checks skipped: authentication failed"))
         return report
 
-    ad_results, domains = check_availability_domains(gateway, config)
+    ad_results, region_domains, domains = _resolve_availability_domains(gateway, config)
     report.extend(ad_results)
     report.availability_domains = domains
 
@@ -590,6 +612,8 @@ def run_doctor(config: ProvisionerConfig, gateway: OciGateway | None) -> DoctorR
     report.extend(image_results)
     report.resolved_image = image
 
-    report.extend(check_allowance(gateway, config, domains))
+    # Measure over EVERY domain in the region so restricting
+    # availability_domains cannot undercount boot-volume storage.
+    report.extend(check_allowance(gateway, config, region_domains))
     report.extend(check_local_runtime_state(config, image.id if image else None))
     return report

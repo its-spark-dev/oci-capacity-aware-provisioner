@@ -11,7 +11,25 @@ release and always gets its own entry naming the number.**
 
 ## [Unreleased]
 
-Nothing yet.
+### Fixed
+
+- Retry after a timed-out `LaunchInstance` or duplicate-check call once
+  reconciliation confirms no instance was created, instead of stopping as fatal.
+- Translate local OCI SDK key-file, passphrase, and config parse errors into
+  `ConfigError` with a remedy instead of raising an unhandled traceback.
+- Show the local run record in `status` even when `[image].image_id` is empty
+  (the default auto-resolved configuration).
+- Keep rotating the starting availability domain across rounds when the Compute
+  Capacity Report marks every domain as unavailable.
+- Measure storage usage across every availability domain in the region during
+  `doctor` even when `[retry].availability_domains` is restricted.
+- Rebuild the OCI gateway during interactive `init` if the user enters a
+  different region than the profile default.
+- Update the Linux `systemd` example in `docs/background-running.md` to create
+  and safely reference the default state directory under `ReadWritePaths`.
+- Skip dependent OCI resource lookups in `doctor` when `compartment_id` or
+  `subnet_id` is unset (such as before `init`), and clarify VCN/subnet creation
+  and demo checkout prerequisites in `README.md`.
 
 ## [0.1.1] - 2026-12-08
 

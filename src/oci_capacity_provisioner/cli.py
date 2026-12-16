@@ -46,7 +46,7 @@ from oci_capacity_provisioner.provisioner import (
     build_dry_run_request,
 )
 from oci_capacity_provisioner.redaction import mask_ocid
-from oci_capacity_provisioner.state import StateStore, request_fingerprint
+from oci_capacity_provisioner.state import RunState, StateStore, request_fingerprint
 from oci_capacity_provisioner.ui import (
     ConsoleReporter,
     build_console,
@@ -324,13 +324,30 @@ def _interactive_init(config: ProvisionerConfig) -> ProvisionerConfig:
         console.print("[muted]Falling back to manual entry.[/muted]")
 
     if gateway is not None:
-        document["oci"]["region"] = typer.prompt("Region", default=gateway.region)
+        chosen_region = str(typer.prompt("Region", default=gateway.region)).strip()
+        document["oci"]["region"] = chosen_region
+        if chosen_region and chosen_region != gateway.region:
+            try:
+                gateway = build_gateway(
+                    profile=str(document["oci"]["profile"]),
+                    region=chosen_region,
+                )
+            except ProvisionerError as exc:
+                console.print(
+                    f"[warn]![/warn] Could not load profile for region {chosen_region}: "
+                    f"{exc.message}"
+                )
+                console.print("[muted]Falling back to manual entry.[/muted]")
+                gateway = None
+    else:
+        document["oci"]["region"] = typer.prompt("Region", default=config.oci.region or "")
+
+    if gateway is not None:
         document["oci"]["compartment_id"] = _choose_compartment(gateway, config)
         document["oci"]["subnet_id"] = _choose_subnet(
             gateway, str(document["oci"]["compartment_id"]), config
         )
     else:
-        document["oci"]["region"] = typer.prompt("Region", default=config.oci.region or "")
         document["oci"]["compartment_id"] = typer.prompt(
             "Compartment OCID", default=config.oci.compartment_id or ""
         )
@@ -758,7 +775,7 @@ def status(
     live = [inst for inst in instances if inst.lifecycle_state != "TERMINATED"]
     if not live:
         console.print(f"No live instance named {name!r} in this compartment.")
-        _print_local_state(config)
+        _print_local_state(config, region=gateway.region)
         raise typer.Exit(code=int(ExitCode.OK))
 
     for instance in live:
@@ -785,16 +802,21 @@ def status(
                 console.print()
                 emit(f"  ssh {DEFAULT_SSH_USERNAME}@{vnic.public_ip}")
 
-    _print_local_state(config)
+    _print_local_state(config, region=gateway.region)
 
 
-def _print_local_state(config: ProvisionerConfig) -> None:
+def _print_local_state(config: ProvisionerConfig, *, region: str | None = None) -> None:
     """Show the local run record, clearly labelled as local rather than authoritative."""
-    if not config.image.image_id:
-        return
     store = StateStore()
-    state = store.load(request_fingerprint(config, config.image.image_id))
-    if state.attempts or state.instance_id:
+    if config.image.image_id:
+        state: RunState | None = store.load(request_fingerprint(config, config.image.image_id))
+    else:
+        state = store.find_latest(
+            display_name=config.instance.display_name,
+            region=config.oci.region or region or "",
+            compartment_id=config.oci.compartment_id,
+        )
+    if state is not None and (state.attempts or state.instance_id):
         console.print("\n[muted]Local run record (not authoritative):[/muted]")
         console.print(f"  [muted]attempts: {state.attempts}, rounds: {state.rounds}[/muted]")
         console.print(f"  [muted]last AD : {state.last_availability_domain or '-'}[/muted]")
