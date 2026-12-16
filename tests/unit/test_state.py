@@ -16,7 +16,7 @@ from oci_capacity_provisioner.state import (
     launch_request_from,
     request_fingerprint,
 )
-from tests.conftest import AD1, AD2
+from tests.conftest import AD1, AD2, AD3
 
 # ---------------------------------------------------------------------------
 # Fingerprints
@@ -219,3 +219,54 @@ def test_utc_timestamps_are_timezone_aware():
     assert state.updated_at is not None
     assert datetime.fromisoformat(state.last_attempt_at).tzinfo is not None
     assert datetime.fromisoformat(state.updated_at).utcoffset() == UTC.utcoffset(None)
+
+
+def test_find_latest_returns_most_recent_matching_run(
+    config_document: dict, state_store: StateStore, monkeypatch
+):
+    from oci_capacity_provisioner import state as state_module
+
+    tick = 0
+    base = datetime(2026, 1, 1, 0, 0, 0, tzinfo=UTC)
+
+    def next_moment() -> datetime:
+        nonlocal tick
+        tick += 1
+        return base + timedelta(seconds=tick)
+
+    monkeypatch.setattr(state_module, "utc_now", next_moment)
+
+    first_cfg = build_config(config_document)
+    older = initialise_state(state_store, first_cfg, "ocid1.image.oc1.iad.aaaaaaaaolder")
+    older.record_attempt(AD1)
+    older.record_terminal("capacity_exhausted")
+    state_store.save(older)
+
+    newer = initialise_state(state_store, first_cfg, "ocid1.image.oc1.iad.aaaaaaaanewer")
+    newer.record_attempt(AD2)
+    newer.record_attempt(AD3)
+    newer.record_terminal("succeeded")
+    state_store.save(newer)
+
+    other_doc = {
+        **config_document,
+        "instance": {**config_document["instance"], "display_name": "other-instance"},
+    }
+    other = initialise_state(
+        state_store, build_config(other_doc), "ocid1.image.oc1.iad.aaaaaaaaother"
+    )
+    other.record_attempt(AD1)
+    state_store.save(other)
+
+    # Corrupt file in runs/ must be ignored safely.
+    (state_store.directory / "runs" / "corrupt.json").write_text("{not json", encoding="utf-8")
+
+    found = state_store.find_latest(
+        display_name=first_cfg.instance.display_name,
+        region=first_cfg.oci.region,
+        compartment_id=first_cfg.oci.compartment_id,
+    )
+    assert found is not None
+    assert found.resolved_image_id == "ocid1.image.oc1.iad.aaaaaaaanewer"
+    assert found.attempts == 2
+    assert found.terminal_reason == "succeeded"
