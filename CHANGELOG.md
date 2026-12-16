@@ -21,6 +21,8 @@ release and always gets its own entry naming the number.**
   (the default auto-resolved configuration).
 - Keep rotating the starting availability domain across rounds when the Compute
   Capacity Report marks every domain as unavailable.
+- Measure storage usage across every availability domain in the region during
+  `doctor` even when `[retry].availability_domains` is restricted.
 
 ## [0.1.1] - 2026-12-08
 

@@ -227,6 +227,26 @@ def test_same_name_in_another_compartment_still_counts_toward_allowance(config, 
     assert result_for(report, "allowance.projection").status is CheckStatus.FAIL
 
 
+def test_doctor_measures_storage_over_all_region_domains(config_document: dict):
+    """Restricting retry.availability_domains must not undercount storage in doctor."""
+    config_document["retry"]["availability_domains"] = [AD1]
+    gateway = FakeOciGateway(scenario_with())
+    seen: list[list[str]] = []
+    original = gateway.list_volumes
+
+    def spy(compartment_id, availability_domains):
+        seen.append(list(availability_domains))
+        return original(compartment_id, availability_domains)
+
+    gateway.list_volumes = spy  # type: ignore[method-assign]
+    report = run_doctor(build_config(config_document), gateway)
+
+    assert report.availability_domains == [AD1]
+    assert seen
+    for domains in seen:
+        assert set(domains) == {AD1, AD2, AD3}
+
+
 # ---------------------------------------------------------------------------
 # Local runtime state
 # ---------------------------------------------------------------------------
