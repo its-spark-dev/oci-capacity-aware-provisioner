@@ -19,6 +19,8 @@ release and always gets its own entry naming the number.**
   `ConfigError` with a remedy instead of raising an unhandled traceback.
 - Show the local run record in `status` even when `[image].image_id` is empty
   (the default auto-resolved configuration).
+- Keep rotating the starting availability domain across rounds when the Compute
+  Capacity Report marks every domain as unavailable.
 
 ## [0.1.1] - 2026-12-08
 

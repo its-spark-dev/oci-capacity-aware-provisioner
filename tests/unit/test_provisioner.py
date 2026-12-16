@@ -692,3 +692,47 @@ def test_repeated_token_rejection_cannot_loop_forever(make_provisioner):
     assert per_domain, "no launches were attempted"
     for domain, count in per_domain.items():
         assert count <= 2, f"{domain} was retried {count} times after token rejection"
+
+
+def test_rounds_rotate_starting_domain_when_capacity_report_ties(
+    config_document: dict, state_store, monkeypatch
+):
+    """All-unavailable capacity reports must not freeze AD rotation on AD-1."""
+    config_document["retry"]["max_runtime_hours"] = 0.25
+    config = build_config(config_document)
+    scenario = base_scenario(
+        capacity_report_supported=True,
+        capacity_available_in=[],
+        attempts=[],
+    )
+    gateway = FakeOciGateway(scenario)
+    shutdown = ShutdownSignal()
+    provisioner = Provisioner(
+        config=config,
+        gateway=gateway,
+        state_store=state_store,
+        shutdown=shutdown,
+        use_capacity_report=True,
+    )
+
+    waits = 0
+
+    def fast_wait(self_signal: ShutdownSignal, _seconds: float) -> bool:
+        nonlocal waits
+        waits += 1
+        if waits >= 2:
+            self_signal.request("stop after two rounds")
+            return True
+        return False
+
+    monkeypatch.setattr(ShutdownSignal, "wait", fast_wait)
+    monkeypatch.setattr(
+        "oci_capacity_provisioner.retry_policy.RunDeadline.allows_wait", lambda *_: True
+    )
+
+    with pytest.raises(Exception) as exc_info:
+        provisioner.run()
+    assert exc_info.type.__name__ == "ShutdownRequested"
+
+    domains = [call.availability_domain for call in gateway.launch_calls]
+    assert domains == [AD1, AD2, AD3, AD2, AD3, AD1]

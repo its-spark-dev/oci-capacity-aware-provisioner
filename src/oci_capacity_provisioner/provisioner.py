@@ -407,7 +407,7 @@ class Provisioner:
                 if survey.warning:
                     self.reporter.warn(survey.warning)
 
-            order = rotation.round_order(order_domains(rotation.domains, survey))
+            order = order_domains(rotation.round_order(), survey)
             for domain in order:
                 self.shutdown.check()
                 if deadline.expired():
