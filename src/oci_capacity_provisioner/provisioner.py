@@ -520,12 +520,15 @@ class Provisioner:
                     f"    Could not confirm whether {self.config.instance.display_name!r} "
                     "already exists; not sending a launch request."
                 )
-                if classified.is_transient and should_retry_transient(transient_attempt + 1):
+                can_backoff = (
+                    classified.is_transient or classified.category is ErrorCategory.TIMEOUT
+                )
+                if can_backoff and should_retry_transient(transient_attempt + 1):
                     if self.shutdown.wait(transient_backoff(transient_attempt + 1)):
                         self.shutdown.check()
                     transient_attempt += 1
                     continue
-                if classified.retryable:
+                if classified.retryable or classified.category is ErrorCategory.TIMEOUT:
                     return None  # move on to the next availability domain
                 return self._fatal(preflight, classified)
 
@@ -642,7 +645,11 @@ class Provisioner:
                 self.log.info("idempotency.token_rotated", token_epoch=state.token_epoch)
                 return self._FailureDecision(retry_same_domain=True, rotated_token=True)
 
-        if classified.is_transient:
+        # TIMEOUT already passed through _reconcile above (or will re-pass the
+        # per-attempt duplicate check before any new LaunchInstance), so if OCI
+        # has not created the instance it can safely back off and retry with
+        # the same idempotency token rather than aborting the run as fatal.
+        if classified.is_transient or classified.category is ErrorCategory.TIMEOUT:
             if should_retry_transient(transient_attempt + 1):
                 delay = transient_backoff(transient_attempt + 1)
                 self.reporter.warn(

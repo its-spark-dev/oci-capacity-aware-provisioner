@@ -245,6 +245,77 @@ def test_timeout_reconciles_against_oci_before_continuing(make_provisioner, conf
     assert len(gateway.launch_calls) == 1
 
 
+def test_timeout_with_clean_reconcile_retries_with_same_token(make_provisioner, monkeypatch):
+    """When reconciliation confirms no instance was created, retry instead of failing fatally."""
+    from oci_capacity_provisioner import provisioner as provisioner_module
+
+    monkeypatch.setattr(provisioner_module, "transient_backoff", lambda _attempt: 0.0)
+    scenario = base_scenario(
+        attempts=[
+            ScenarioAttempt(availability_domain=AD1, result="timeout"),
+            ScenarioAttempt(availability_domain=AD1, result="success"),
+        ]
+    )
+    provisioner, gateway = make_provisioner(scenario)
+    outcome = provisioner.run(single_round=True)
+
+    assert outcome.succeeded
+    assert not outcome.fatal
+    assert len(gateway.launch_calls) == 2
+    assert gateway.launch_calls[0].idempotency_token == gateway.launch_calls[1].idempotency_token
+
+
+def test_timeout_exhausting_retries_moves_to_next_domain(make_provisioner, monkeypatch):
+    """Exhausting per-domain timeout retries moves on rather than terminating fatally."""
+    from oci_capacity_provisioner import provisioner as provisioner_module
+
+    monkeypatch.setattr(provisioner_module, "transient_backoff", lambda _attempt: 0.0)
+    scenario = base_scenario(
+        attempts=[
+            ScenarioAttempt(availability_domain=AD1, result="timeout"),
+            ScenarioAttempt(availability_domain=AD1, result="timeout"),
+            ScenarioAttempt(availability_domain=AD1, result="timeout"),
+            ScenarioAttempt(availability_domain=AD1, result="timeout"),
+            ScenarioAttempt(availability_domain=AD2, result="success"),
+        ]
+    )
+    provisioner, gateway = make_provisioner(scenario)
+    outcome = provisioner.run(single_round=True)
+
+    assert outcome.succeeded
+    assert not outcome.fatal
+    assert outcome.instance is not None
+    assert outcome.instance.availability_domain == AD2
+    assert len(gateway.launch_calls) == 5
+
+
+def test_duplicate_check_timeout_retries_without_launching_blind(make_provisioner, monkeypatch):
+    """A timeout during the pre-launch duplicate check backs off and retries safely."""
+    from oci_capacity_provisioner import provisioner as provisioner_module
+
+    monkeypatch.setattr(provisioner_module, "transient_backoff", lambda _attempt: 0.0)
+    scenario = base_scenario(attempts=[ScenarioAttempt(availability_domain=AD1, result="success")])
+    provisioner, gateway = make_provisioner(scenario)
+
+    original = gateway.list_instances
+    named_calls = 0
+
+    def flaky(compartment_id, *, display_name=None):
+        nonlocal named_calls
+        if display_name is not None:
+            named_calls += 1
+            if named_calls == 2:
+                raise TimeoutError("read timed out during duplicate check")
+        return original(compartment_id, display_name=display_name)
+
+    gateway.list_instances = flaky
+    outcome = provisioner.run(single_round=True)
+
+    assert outcome.succeeded
+    assert not outcome.fatal
+    assert len(gateway.launch_calls) == 1
+
+
 def test_invalidated_retry_token_rotates_and_retries(make_provisioner):
     scenario = base_scenario(
         attempts=[

@@ -11,7 +11,10 @@ release and always gets its own entry naming the number.**
 
 ## [Unreleased]
 
-Nothing yet.
+### Fixed
+
+- Retry after a timed-out `LaunchInstance` or duplicate-check call once
+  reconciliation confirms no instance was created, instead of stopping as fatal.
 
 ## [0.1.1] - 2026-12-08
 
