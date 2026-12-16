@@ -148,7 +148,7 @@ NoNewPrivileges=true
 PrivateTmp=true
 ProtectSystem=strict
 ProtectHome=read-only
-ReadWritePaths=%h/oci %h/.local/state/oci-capacity-aware-provisioner
+ReadWritePaths=%h/oci -%h/.local/state/oci-capacity-aware-provisioner
 ProtectKernelTunables=true
 ProtectControlGroups=true
 RestrictSUIDSGID=true
@@ -159,7 +159,7 @@ WantedBy=default.target
 ```
 
 ```bash
-mkdir -p ~/oci/logs
+mkdir -p ~/oci/logs ~/.local/state/oci-capacity-aware-provisioner
 systemctl --user daemon-reload
 systemctl --user enable --now oci-a1-provisioner
 

@@ -25,6 +25,8 @@ release and always gets its own entry naming the number.**
   `doctor` even when `[retry].availability_domains` is restricted.
 - Rebuild the OCI gateway during interactive `init` if the user enters a
   different region than the profile default.
+- Update the Linux `systemd` example in `docs/background-running.md` to create
+  and safely reference the default state directory under `ReadWritePaths`.
 
 ## [0.1.1] - 2026-12-08
 
