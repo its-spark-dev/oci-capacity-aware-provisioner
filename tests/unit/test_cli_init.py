@@ -282,3 +282,46 @@ def test_init_runs_validation_after_writing(tmp_path, fake_gateway_env, ssh_key_
     result = runner.invoke(app, ["init", "--config", str(tmp_path / "config.toml")])
     assert "Static validation" in result.output
     assert "Validating the new configuration" in result.output
+
+
+def test_init_rebuilds_gateway_when_region_changes(tmp_path, ssh_key_path, monkeypatch):
+    """Changing the region prompt must query subnets/images in the new region."""
+    calls: list[str | None] = []
+    phoenix_subnet = "ocid1.subnet.oc1.phx.aaaaaaaaphoenixsubnet"
+    ashburn_subnet = "ocid1.subnet.oc1.iad.aaaaaaaaashburnsubnet"
+
+    def build_for_region(*, profile: str = "DEFAULT", region: str | None = None, **_kwargs):
+        calls.append(region)
+        active_region = region or "us-phoenix-1"
+        subnet = ashburn_subnet if active_region == "us-ashburn-1" else phoenix_subnet
+        return FakeOciGateway(
+            Scenario(
+                region=active_region,
+                home_region="us-ashburn-1",
+                compartment_id=EXAMPLE_COMPARTMENT,
+                subnet_id=subnet,
+            )
+        )
+
+    monkeypatch.setattr(cli, "build_gateway", build_for_region)
+    answers(
+        monkeypatch,
+        "DEFAULT",
+        "us-ashburn-1",  # user overrides the profile's us-phoenix-1 default
+        "1",
+        "1",
+        "my-instance",
+        str(ssh_key_path),
+        "2",
+        "12",
+        "50",
+    )
+    target = tmp_path / "config.toml"
+    result = runner.invoke(app, ["init", "--config", str(target)])
+
+    assert result.exit_code == 0, result.output
+    assert calls == [None, "us-ashburn-1"]
+    contents = target.read_text(encoding="utf-8")
+    assert 'region = "us-ashburn-1"' in contents
+    assert ashburn_subnet in contents
+    assert phoenix_subnet not in contents

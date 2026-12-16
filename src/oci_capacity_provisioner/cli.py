@@ -324,13 +324,30 @@ def _interactive_init(config: ProvisionerConfig) -> ProvisionerConfig:
         console.print("[muted]Falling back to manual entry.[/muted]")
 
     if gateway is not None:
-        document["oci"]["region"] = typer.prompt("Region", default=gateway.region)
+        chosen_region = str(typer.prompt("Region", default=gateway.region)).strip()
+        document["oci"]["region"] = chosen_region
+        if chosen_region and chosen_region != gateway.region:
+            try:
+                gateway = build_gateway(
+                    profile=str(document["oci"]["profile"]),
+                    region=chosen_region,
+                )
+            except ProvisionerError as exc:
+                console.print(
+                    f"[warn]![/warn] Could not load profile for region {chosen_region}: "
+                    f"{exc.message}"
+                )
+                console.print("[muted]Falling back to manual entry.[/muted]")
+                gateway = None
+    else:
+        document["oci"]["region"] = typer.prompt("Region", default=config.oci.region or "")
+
+    if gateway is not None:
         document["oci"]["compartment_id"] = _choose_compartment(gateway, config)
         document["oci"]["subnet_id"] = _choose_subnet(
             gateway, str(document["oci"]["compartment_id"]), config
         )
     else:
-        document["oci"]["region"] = typer.prompt("Region", default=config.oci.region or "")
         document["oci"]["compartment_id"] = typer.prompt(
             "Compartment OCID", default=config.oci.compartment_id or ""
         )

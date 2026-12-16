@@ -23,6 +23,8 @@ release and always gets its own entry naming the number.**
   Capacity Report marks every domain as unavailable.
 - Measure storage usage across every availability domain in the region during
   `doctor` even when `[retry].availability_domains` is restricted.
+- Rebuild the OCI gateway during interactive `init` if the user enters a
+  different region than the profile default.
 
 ## [0.1.1] - 2026-12-08
 
